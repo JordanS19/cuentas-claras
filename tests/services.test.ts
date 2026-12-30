@@ -1,0 +1,257 @@
+import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import type { Ctx } from "@/server/context";
+import { type Db, openDb } from "@/server/db";
+import * as acc from "@/server/services/accounts";
+import * as auth from "@/server/services/auth";
+import * as bud from "@/server/services/budgets";
+import * as cats from "@/server/services/categories";
+import { loadDemo } from "@/server/services/demo";
+import * as goals from "@/server/services/goals";
+import * as inv from "@/server/services/investments";
+import * as mov from "@/server/services/movements";
+import * as rec from "@/server/services/recurrences";
+
+let db: Db;
+let ctx: Ctx;
+let n = 0;
+const TODAY = "2026-12-29";
+const newUser = async (): Promise<Ctx> => ({ db, today: TODAY, userId: await auth.register(db, `u${++n}@prueba.mx`, "contrasena-larga", "America/Hermosillo") });
+const cat = async (name: string, c = ctx) => (await cats.listCategories(c, true)).find((x) => x.name === name)!.id;
+const cash = async (id: string, c = ctx) => (await acc.getAccount(c, id)).cash;
+const total = async (c = ctx) => (await acc.netWorth(c)).total;
+const debit = (balance: number, c = ctx) => acc.createAccount(c, { name: `D${++n}`, institution: "", type: "debito", currency: "MXN", balance });
+const invest = (balance: number, currency: acc.Currency = "MXN") => acc.createAccount(ctx, { name: `I${++n}`, institution: "GBM", type: "inversion", currency, balance });
+
+beforeAll(async () => { db = await openDb(); });
+beforeEach(async () => { ctx = await newUser(); });
+
+describe("cuentas y movimientos", () => {
+  it("gastos, ingresos, edición, borrado y deshacer mueven el saldo", async () => {
+    const a = await debit(100_000);
+    const id = await mov.createMovement(ctx, { type: "gasto", amount: 25_000, date: TODAY, categoryId: await cat("Restaurantes"), accountId: a });
+    await mov.createMovement(ctx, { type: "ingreso", amount: 5_000, date: TODAY, categoryId: await cat("Freelance"), accountId: a });
+    expect(await cash(a)).toBe(80_000);
+    await mov.updateMovement(ctx, id!, { type: "gasto", amount: 30_000, date: TODAY, categoryId: await cat("Salud"), accountId: a });
+    expect(await cash(a)).toBe(75_000);
+    await mov.deleteMovement(ctx, id!);
+    expect(await cash(a)).toBe(105_000);
+    await mov.restoreMovement(ctx, id!);
+    expect(await cash(a)).toBe(75_000);
+  });
+  it("un movimiento anterior al saldo capturado no lo altera; uno futuro tampoco aún", async () => {
+    const a = await debit(100_000);
+    const g = await cat("Otros");
+    await mov.createMovement(ctx, { type: "gasto", amount: 1_000, date: "2026-12-01", categoryId: g, accountId: a });
+    await mov.createMovement(ctx, { type: "gasto", amount: 2_000, date: "2027-01-05", categoryId: g, accountId: a });
+    expect(await cash(a)).toBe(100_000);
+    expect(await cash(a, { ...ctx, today: "2027-01-05" })).toBe(98_000);
+    await acc.captureBalance(ctx, a, 50_000);
+    expect(await cash(a)).toBe(50_000);
+  });
+  it("gastar con tarjeta sube la deuda y pagarla no es gasto", async () => {
+    const a = await debit(100_000);
+    const t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 10_000 });
+    expect(await total()).toBe(90_000);
+    await mov.createMovement(ctx, { type: "gasto", amount: 5_000, date: TODAY, categoryId: await cat("Ropa"), accountId: t });
+    expect(await cash(t)).toBe(-15_000);
+    await mov.createMovement(ctx, { type: "traspaso", amount: 15_000, date: TODAY, accountId: a, toAccountId: t });
+    expect([await cash(t), await cash(a), await total()]).toEqual([0, 85_000, 85_000]);
+  });
+  it("rechaza categoría de otro tipo", async () => {
+    await expect(mov.createMovement(ctx, { type: "gasto", amount: 1, date: TODAY, categoryId: await cat("Sueldo") })).rejects.toThrow("categoría");
+  });
+  it("filtra y exporta CSV sin fórmulas ejecutables", async () => {
+    await mov.createMovement(ctx, { type: "gasto", amount: 12_345, date: TODAY, categoryId: await cat("Otros"), description: "=HYPERLINK(\"x\")", merchant: "100%" });
+    await mov.createMovement(ctx, { type: "gasto", amount: 1, date: TODAY, categoryId: await cat("Otros"), description: "normal" });
+    expect(await mov.countMovements(ctx, { text: "100%" })).toBe(1);
+    expect(await mov.countMovements(ctx, { text: "%" })).toBe(1);
+    const csv = await mov.exportCsv(ctx);
+    expect(csv).toContain("'=HYPERLINK");
+    expect(csv).toContain("123.45");
+  });
+  it("cuentas en dólares usan el tipo de cambio capturado", async () => {
+    const mx = await debit(200_000);
+    const usd = await invest(10_000, "USD");
+    expect((await acc.netWorth(ctx)).missingRates).toEqual(["USD"]);
+    await acc.setRate(ctx, "USD", 18.5);
+    expect(await total()).toBe(385_000);
+    await expect(mov.createMovement(ctx, { type: "traspaso", amount: 18_500, date: TODAY, accountId: mx, toAccountId: usd })).rejects.toThrow("USD");
+    await mov.createMovement(ctx, { type: "traspaso", amount: 18_500, received: 1_000, date: TODAY, accountId: mx, toAccountId: usd });
+    expect([await cash(usd), await total()]).toEqual([11_000, 385_000]);
+  });
+});
+
+describe("categorías", () => {
+  it("renombrar y archivar conserva el historial", async () => {
+    const id = await cat("Ropa");
+    await mov.createMovement(ctx, { type: "gasto", amount: 100, date: TODAY, categoryId: id });
+    await cats.updateCategory(ctx, id, { name: "Vestido", color: "#112233" });
+    await cats.setCategoryArchived(ctx, id, true);
+    expect((await cats.listCategories(ctx)).some((c) => c.id === id)).toBe(false);
+    expect((await mov.listMovements(ctx))[0]!.category).toBe("Vestido");
+    await expect(cats.createCategory(ctx, { name: "vestido", type: "gasto", color: "#112233" })).rejects.toThrow("archivada");
+  });
+});
+
+describe("presupuestos", () => {
+  it("$2,400 de $3,000: 80%, quedan $600; avisa una vez por umbral", async () => {
+    const r = await cat("Restaurantes");
+    await bud.setBudget(ctx, r, 300_000);
+    await mov.createMovement(ctx, { type: "gasto", amount: 240_000, date: TODAY, categoryId: r });
+    const [b] = await bud.listBudgets(ctx, TODAY);
+    expect([b!.percent, b!.remaining]).toEqual([80, 60_000]);
+    expect((await bud.pendingAlerts(ctx)).map((a) => a.threshold)).toEqual([80]);
+    await bud.dismissAlert(ctx, r, 80);
+    await mov.createMovement(ctx, { type: "gasto", amount: 1_000, date: TODAY, categoryId: r });
+    expect(await bud.pendingAlerts(ctx)).toEqual([]);
+    await mov.createMovement(ctx, { type: "gasto", amount: 100_000, date: TODAY, categoryId: r });
+    expect((await bud.pendingAlerts(ctx)).map((a) => a.threshold)).toEqual([100]);
+    expect((await bud.listBudgets(ctx, TODAY))[0]!.remaining).toBe(-41_000);
+  });
+  it("los meses cerrados conservan su límite y no se acumula", async () => {
+    const r = await cat("Restaurantes");
+    await bud.setBudget({ ...ctx, today: "2026-11-10" }, r, 100_000);
+    await bud.setBudget(ctx, r, 200_000);
+    await bud.setBudget(ctx, r, 250_000);
+    const at = async (m: string) => (await bud.listBudgets(ctx, m)).map((b) => b.limit);
+    expect([await at("2026-10-01"), await at("2026-11-01"), await at("2026-12-01"), await at("2027-01-01")]).toEqual([[], [100_000], [250_000], [250_000]]);
+    await bud.removeBudget(ctx, r);
+    expect([await at("2026-11-01"), await at("2026-12-01")]).toEqual([[100_000], []]);
+  });
+  it("los traspasos no consumen presupuesto", async () => {
+    const a = await debit(100_000), b = await debit(0);
+    await bud.setBudget(ctx, await cat("Otros"), 1_000);
+    await mov.createMovement(ctx, { type: "traspaso", amount: 50_000, date: TODAY, accountId: a, toAccountId: b });
+    expect((await bud.listBudgets(ctx, TODAY))[0]!.spent).toBe(0);
+  });
+});
+
+describe("metas", () => {
+  const goal = (o = {}) => goals.createGoal(ctx, { name: "Viaje", kind: "ahorro" as const, target: 6_000_000, targetDate: "2028-12-29", annualRate: 0, initial: 0, initialInAccount: true, linkedAccountId: null, ...o });
+  it("aportar es traspaso: baja la cuenta, sube la meta, el patrimonio no cambia", async () => {
+    const a = await debit(1_000_000);
+    const id = await goal();
+    expect((await goals.getGoal(ctx, id))!.required).toBe(250_000);
+    await mov.createMovement(ctx, { type: "traspaso", amount: 250_000, date: TODAY, accountId: a, goalId: id });
+    expect([(await goals.getGoal(ctx, id))!.balance, await cash(a), await total()]).toEqual([250_000, 750_000, 1_000_000]);
+    await expect(mov.createMovement(ctx, { type: "traspaso", amount: 250_001, date: TODAY, fromGoalId: id, toAccountId: a })).rejects.toThrow("apartados");
+    await expect(goals.deleteGoal(ctx, id, null)).rejects.toThrow("cuenta");
+    await goals.deleteGoal(ctx, id, a);
+    expect([await cash(a), await total()]).toEqual([1_000_000, 1_000_000]);
+  });
+  it("el saldo inicial no se cuenta dos veces", async () => {
+    await debit(500_000);
+    const inside = await goal({ initial: 200_000 });
+    expect(await total()).toBe(500_000);
+    const outside = await goal({ initial: 200_000, initialInAccount: false });
+    expect(await total()).toBe(700_000);
+    const a = await debit(0);
+    await goals.deleteGoal(ctx, inside, null);
+    await goals.deleteGoal(ctx, outside, a);
+    expect(await total()).toBe(700_000);
+  });
+  it("una inversión no cuenta en dos metas y el avance sigue su valor", async () => {
+    const i = await invest(100_000);
+    const id = await goal({ kind: "inversion", annualRate: 8, linkedAccountId: i });
+    await expect(goal({ kind: "inversion", linkedAccountId: i })).rejects.toThrow("dos metas");
+    await acc.captureBalance(ctx, i, 150_000);
+    expect((await goals.getGoal(ctx, id))!.balance).toBe(150_000);
+    expect(await total()).toBe(150_000);
+  });
+  it("promedio mensual usa meses cerrados", async () => {
+    const add = async (type: "gasto" | "ingreso", amount: number, date: string) => mov.createMovement(ctx, { type, amount, date, categoryId: await cat(type === "gasto" ? "Otros" : "Sueldo") });
+    await add("ingreso", 1_000, "2026-10-05"); await add("gasto", 400, "2026-10-06"); await add("ingreso", 1_000, "2026-11-05"); await add("gasto", 9_999, "2026-12-01");
+    expect(await goals.averageBalance(ctx)).toBe(800);
+  });
+});
+
+describe("inversiones", () => {
+  it("depositar no es ganancia; dividendos, comisiones y ventas sí cuentan", async () => {
+    const a = await debit(1_000_000), i = await invest(0);
+    const get = async () => (await inv.listInvestments(ctx)).find((x) => x.id === i)!;
+    await mov.createMovement(ctx, { type: "traspaso", amount: 500_000, date: TODAY, accountId: a, toAccountId: i });
+    expect([(await get()).gain, (await get()).contributed, await total()]).toEqual([0, 500_000, 1_000_000]);
+    await expect(inv.addPosition(ctx, i, { instrument: "X", units: 1, cost: 600_000, value: 1, payFromCash: true })).rejects.toThrow("no alcanza");
+    await inv.addPosition(ctx, i, { instrument: "Fondo", units: 10.5, cost: 400_000, value: 400_000, payFromCash: true });
+    expect([(await get()).value, (await get()).cash]).toEqual([500_000, 100_000]);
+    const p = (await get()).openPositions[0]!;
+    await inv.captureValue(ctx, p.id, 440_000);
+    await inv.addEvent(ctx, i, { type: "dividendo", amount: 5_000, date: TODAY, note: "" });
+    await inv.addEvent(ctx, i, { type: "comision", amount: 1_000, date: TODAY, note: "" });
+    expect([(await get()).gain, (await get()).value]).toEqual([44_000, 544_000]);
+    expect(await inv.positionHistory(ctx, i)).toHaveLength(2);
+    await inv.sellPosition(ctx, p.id, 430_000, TODAY);
+    expect([(await get()).gain, (await get()).cash, await total()]).toEqual([34_000, 534_000, 1_034_000]);
+  });
+  it("marca datos de más de 30 días", async () => {
+    const i = await invest(100);
+    expect((await acc.getAccount({ ...ctx, today: "2027-01-28" }, i)).stale).toBe(false);
+    expect((await acc.getAccount({ ...ctx, today: "2027-01-29" }, i)).stale).toBe(true);
+  });
+});
+
+describe("programados", () => {
+  it("se registran una sola vez, se ponen al día y se pausan", async () => {
+    await rec.createRecurrence(ctx, { type: "gasto", amount: 1_000, categoryId: await cat("Vivienda"), accountId: null, description: "Renta", frequency: "mensual", nextDate: "2026-12-31" });
+    const later = { ...ctx, today: "2027-03-31" };
+    const runs = await Promise.all([rec.processDue(later), rec.processDue(later)]);
+    expect(runs.reduce((a, b) => a + b)).toBe(4);
+    expect((await mov.listMovements(ctx)).map((m) => m.date)).toEqual(["2027-03-31", "2027-02-28", "2027-01-31", "2026-12-31"]);
+    const [r] = await rec.listRecurrences(ctx);
+    await rec.setRecurrenceActive(later, r!.id, false);
+    expect(await rec.processDue({ ...ctx, today: "2027-06-30" })).toBe(0);
+    await rec.setRecurrenceActive({ ...ctx, today: "2027-07-01" }, r!.id, true);
+    expect((await rec.listRecurrences(ctx))[0]!.nextDate).toBe("2027-07-31");
+  });
+});
+
+describe("acceso y aislamiento", () => {
+  it("un usuario no lee ni usa datos de otro", async () => {
+    const mine = await debit(100_000);
+    const id = (await mov.createMovement(ctx, { type: "gasto", amount: 100, date: TODAY, categoryId: await cat("Otros"), accountId: mine }))!;
+    const goal = await goals.createGoal(ctx, { name: "M", kind: "ahorro", target: 100, targetDate: "2027-12-01", annualRate: 0, initial: 0, initialInAccount: true, linkedAccountId: null });
+    const other = await newUser();
+    const theirs = await debit(1_000, other);
+    const otherCat = await cat("Otros", other);
+    expect(await mov.listMovements(other)).toEqual([]);
+    expect((await acc.listAccounts(other)).map((a) => a.id)).toEqual([theirs]);
+    await expect(acc.getAccount(other, mine)).rejects.toThrow();
+    await expect(acc.captureBalance(other, mine, 0)).rejects.toThrow();
+    await expect(mov.deleteMovement(other, id)).rejects.toThrow();
+    await expect(mov.updateMovement(other, id, { type: "gasto", amount: 1, date: TODAY, categoryId: otherCat })).rejects.toThrow();
+    await expect(mov.createMovement(other, { type: "gasto", amount: 1, date: TODAY, categoryId: await cat("Otros") })).rejects.toThrow();
+    await expect(mov.createMovement(other, { type: "gasto", amount: 1, date: TODAY, categoryId: otherCat, accountId: mine })).rejects.toThrow();
+    await expect(mov.createMovement(other, { type: "traspaso", amount: 1, date: TODAY, accountId: theirs, goalId: goal })).rejects.toThrow();
+    await expect(bud.setBudget(other, await cat("Otros"), 100)).rejects.toThrow();
+    // Y la base lo impide aunque falle la validación del servicio.
+    await expect(db.query("insert into movements (user_id,type,amount_cents,date,category_id) values ($1,'gasto',1,$2,$3)", [other.userId, TODAY, await cat("Otros")])).rejects.toThrow();
+    expect(await cash(mine)).toBe(99_900);
+  });
+  it("sesión, recuperación de un solo uso y borrado total", async () => {
+    const email = `u${n}@prueba.mx`;
+    expect(await auth.login(db, email.toUpperCase(), "contrasena-larga")).toBe(ctx.userId);
+    await expect(auth.login(db, email, "otra")).rejects.toThrow();
+    const { token } = await auth.createSession(db, ctx.userId);
+    expect((await auth.sessionUser(db, token))?.id).toBe(ctx.userId);
+    const reset = (await auth.startReset(db, email))!;
+    await auth.finishReset(db, reset, "nueva-contrasena");
+    expect(await auth.sessionUser(db, token)).toBeNull();
+    await expect(auth.finishReset(db, reset, "nueva-contrasena")).rejects.toThrow("venció");
+    await loadDemo(ctx);
+    await expect(auth.deleteUser(db, ctx.userId, "mala")).rejects.toThrow();
+    await auth.deleteUser(db, ctx.userId, "nueva-contrasena");
+    for (const t of ["accounts", "movements", "goals", "categories", "positions", "budgets", "recurrences"]) {
+      expect(await db.query(`select 1 from ${t} where user_id=$1`, [ctx.userId])).toEqual([]);
+    }
+  });
+  it("5,000 movimientos: la portada carga en menos de 2 segundos", async () => {
+    const a = await debit(100_000_000);
+    await db.query(`insert into movements (user_id,type,amount_cents,date,category_id,account_id) select $1,'gasto',100+i, $2::date + (i % 300), $3, $4 from generate_series(1,5000) i`, [ctx.userId, TODAY, await cat("Otros"), a]);
+    await bud.setBudget(ctx, await cat("Otros"), 1_000);
+    const later = { ...ctx, today: "2027-12-01" };
+    const t = performance.now();
+    const list = await acc.listAccounts(later);
+    await acc.netWorth(later, list); await bud.listBudgets(later, later.today); await goals.listGoals(later, list); await mov.listMovements(later, {}, 8);
+    expect(performance.now() - t).toBeLessThan(2_000);
+  });
+});

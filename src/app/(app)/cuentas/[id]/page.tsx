@@ -1,0 +1,28 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
+import { archiveAccountAction, renameAccountAction } from "@/app/actions";
+import { AsOf } from "@/components/bits";
+import { MovementList } from "@/components/movement-list";
+import { ActionButton, ActionForm, Modal } from "@/components/ui";
+import { formatDate } from "@/domain/dates";
+import { formatMoney } from "@/domain/money";
+import { ACCOUNT_TYPES, balanceHistory, isDebt, listAccounts } from "@/server/services/accounts";
+import { listMovements } from "@/server/services/movements";
+import { getFormOptions, requireCtx } from "@/server/session";
+export const metadata = { title: "Cuenta" };
+export default async function Page({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = await params, ctx = await requireCtx(), a = (await listAccounts(ctx, true)).find((x) => x.id === id);
+  if (!a) notFound();
+  if (a.type === "inversion") redirect(`/inversiones/${id}`);
+  const sign = isDebt(a.type) ? -1 : 1;
+  const [history, items, options] = await Promise.all([balanceHistory(ctx, id), listMovements(ctx, { accountId: id }, 30), getFormOptions()]);
+  return (
+    <><p><Link href="/cuentas">Cuentas</Link></p>
+      <div className="head page"><div><h1>{a.name}</h1><p>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}</p></div><div className="inline">
+        <Modal trigger="Editar" title="Editar cuenta" className="button quiet"><ActionForm action={renameAccountAction} submit="Guardar cambios"><input type="hidden" name="id" value={id} /><label>Nombre<input name="name" required maxLength={60} defaultValue={a.name} /></label><label>Institución<input name="institution" maxLength={60} defaultValue={a.institution} /></label></ActionForm></Modal>
+        <ActionButton className="button quiet" action={archiveAccountAction} fields={{ id, archived: String(!a.archived) }}>{a.archived ? "Reactivar" : "Archivar"}</ActionButton></div></div>
+      <p className="figure num">{isDebt(a.type) ? "Debes " : ""}{formatMoney(sign * a.value, a.currency)}</p><AsOf date={a.asOf} stale={a.stale} />
+      <section><h2>Movimientos</h2>{items.length ? <><MovementList movements={items} options={options} /><p><Link href={`/movimientos?cuenta=${id}`}>Ver todos los de esta cuenta</Link></p></> : <p className="empty">Esta cuenta aún no tiene movimientos.</p>}</section>
+      <section><h2>Saldos capturados</h2><ul className="rows">{history.map((h) => <li key={h.id}><span className="grow">{formatDate(h.as_of)}</span><span className="num">{formatMoney(sign * h.balance, a.currency)}</span></li>)}</ul></section></>
+  );
+}

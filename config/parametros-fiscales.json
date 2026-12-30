@@ -1,0 +1,252 @@
+{
+  "_nota": "Edita este archivo para actualizar tasas; la app lo vuelve a leer en cada cálculo. No requiere cambiar código.",
+  "tarifasIsr": {
+    "anexo8-2026": {
+      "fuente": "Anexo 8 de la RMF 2026, DOF 28-12-2025",
+      "mensual": [
+        {
+          "limiteInferior": 0.01,
+          "cuotaFija": 0.0,
+          "tasa": 1.92
+        },
+        {
+          "limiteInferior": 844.6,
+          "cuotaFija": 16.22,
+          "tasa": 6.4
+        },
+        {
+          "limiteInferior": 7168.52,
+          "cuotaFija": 420.95,
+          "tasa": 10.88
+        },
+        {
+          "limiteInferior": 12598.03,
+          "cuotaFija": 1011.68,
+          "tasa": 16.0
+        },
+        {
+          "limiteInferior": 14644.65,
+          "cuotaFija": 1339.14,
+          "tasa": 17.92
+        },
+        {
+          "limiteInferior": 17533.65,
+          "cuotaFija": 1856.84,
+          "tasa": 21.36
+        },
+        {
+          "limiteInferior": 35362.84,
+          "cuotaFija": 5665.16,
+          "tasa": 23.52
+        },
+        {
+          "limiteInferior": 55736.69,
+          "cuotaFija": 10457.09,
+          "tasa": 30.0
+        },
+        {
+          "limiteInferior": 106410.51,
+          "cuotaFija": 25659.23,
+          "tasa": 32.0
+        },
+        {
+          "limiteInferior": 141880.67,
+          "cuotaFija": 37009.69,
+          "tasa": 34.0
+        },
+        {
+          "limiteInferior": 425642.0,
+          "cuotaFija": 133488.54,
+          "tasa": 35.0
+        }
+      ],
+      "quincenal": [
+        {
+          "limiteInferior": 0.01,
+          "cuotaFija": 0.0,
+          "tasa": 1.92
+        },
+        {
+          "limiteInferior": 416.71,
+          "cuotaFija": 7.95,
+          "tasa": 6.4
+        },
+        {
+          "limiteInferior": 3537.16,
+          "cuotaFija": 207.75,
+          "tasa": 10.88
+        },
+        {
+          "limiteInferior": 6216.16,
+          "cuotaFija": 499.2,
+          "tasa": 16.0
+        },
+        {
+          "limiteInferior": 7225.96,
+          "cuotaFija": 660.75,
+          "tasa": 17.92
+        },
+        {
+          "limiteInferior": 8651.41,
+          "cuotaFija": 916.2,
+          "tasa": 21.36
+        },
+        {
+          "limiteInferior": 17448.76,
+          "cuotaFija": 2795.25,
+          "tasa": 23.52
+        },
+        {
+          "limiteInferior": 27501.61,
+          "cuotaFija": 5159.7,
+          "tasa": 30.0
+        },
+        {
+          "limiteInferior": 52505.26,
+          "cuotaFija": 12660.75,
+          "tasa": 32.0
+        },
+        {
+          "limiteInferior": 70006.96,
+          "cuotaFija": 18261.3,
+          "tasa": 34.0
+        },
+        {
+          "limiteInferior": 210020.71,
+          "cuotaFija": 65866.05,
+          "tasa": 35.0
+        }
+      ],
+      "semanal": [
+        {
+          "limiteInferior": 0.01,
+          "cuotaFija": 0.0,
+          "tasa": 1.92
+        },
+        {
+          "limiteInferior": 194.47,
+          "cuotaFija": 3.71,
+          "tasa": 6.4
+        },
+        {
+          "limiteInferior": 1650.68,
+          "cuotaFija": 96.95,
+          "tasa": 10.88
+        },
+        {
+          "limiteInferior": 2900.88,
+          "cuotaFija": 232.96,
+          "tasa": 16.0
+        },
+        {
+          "limiteInferior": 3372.12,
+          "cuotaFija": 308.35,
+          "tasa": 17.92
+        },
+        {
+          "limiteInferior": 4037.33,
+          "cuotaFija": 427.56,
+          "tasa": 21.36
+        },
+        {
+          "limiteInferior": 8142.76,
+          "cuotaFija": 1304.45,
+          "tasa": 23.52
+        },
+        {
+          "limiteInferior": 12834.09,
+          "cuotaFija": 2407.86,
+          "tasa": 30.0
+        },
+        {
+          "limiteInferior": 24502.46,
+          "cuotaFija": 5908.35,
+          "tasa": 32.0
+        },
+        {
+          "limiteInferior": 32669.92,
+          "cuotaFija": 8521.94,
+          "tasa": 34.0
+        },
+        {
+          "limiteInferior": 98009.67,
+          "cuotaFija": 30737.49,
+          "tasa": 35.0
+        }
+      ]
+    }
+  },
+  "resico": [
+    {
+      "hasta": 25000,
+      "tasa": 1
+    },
+    {
+      "hasta": 50000,
+      "tasa": 1.1
+    },
+    {
+      "hasta": 83333.33,
+      "tasa": 1.5
+    },
+    {
+      "hasta": 208333.33,
+      "tasa": 2
+    },
+    {
+      "hasta": null,
+      "tasa": 2.5
+    }
+  ],
+  "imss": {
+    "excedente3Uma": 0.4,
+    "enfermedadDinero": 0.25,
+    "gastosMedicosPensionados": 0.375,
+    "invalidezVida": 0.625,
+    "cesantiaVejez": 1.125,
+    "topeUma": 25
+  },
+  "periodos": [
+    {
+      "id": "2026-02",
+      "vigenteDesde": "2026-02-01",
+      "vigenteHasta": "2026-12-31",
+      "umaDiaria": 117.31,
+      "subsidioPctUma": 15.02,
+      "subsidioLimiteMensual": 11492.66,
+      "salarioMinimoDiario": 315.04,
+      "resicoTopeAnual": 3500000,
+      "tarifas": "anexo8-2026",
+      "provisionales": []
+    },
+    {
+      "id": "2027-01",
+      "vigenteDesde": "2027-01-01",
+      "vigenteHasta": "2027-01-31",
+      "umaDiaria": 117.31,
+      "subsidioPctUma": 17.82,
+      "subsidioLimiteMensual": 12699.39,
+      "salarioMinimoDiario": 348.12,
+      "resicoTopeAnual": 5000000,
+      "tarifas": "anexo8-2026",
+      "provisionales": [
+        "Tarifa de ISR: se usa la de 2026 hasta capturar el Anexo 8 de 2027"
+      ]
+    },
+    {
+      "id": "2027-02",
+      "vigenteDesde": "2027-02-01",
+      "vigenteHasta": "2027-12-31",
+      "umaDiaria": 117.31,
+      "subsidioPctUma": 17.13,
+      "subsidioLimiteMensual": 12699.39,
+      "salarioMinimoDiario": 348.12,
+      "resicoTopeAnual": 5000000,
+      "tarifas": "anexo8-2026",
+      "provisionales": [
+        "Tarifa de ISR: se usa la de 2026 hasta capturar el Anexo 8 de 2027",
+        "UMA: se usa la de 2026 hasta capturar la que INEGI publique para febrero de 2027"
+      ]
+    }
+  ]
+}

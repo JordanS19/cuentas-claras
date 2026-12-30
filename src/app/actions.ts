@@ -1,0 +1,204 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { z } from "zod";
+import type { Frequency } from "@/domain/dates";
+import { UserError, parseMoney, parsePercent } from "@/domain/money";
+import { type NetInput, calculateNet } from "@/domain/tax";
+import { periodFor } from "@/domain/tax-params";
+import type { Ctx } from "@/server/context";
+import { getDb } from "@/server/db";
+import { fiscalPeriods } from "@/server/fiscal";
+import * as accounts from "@/server/services/accounts";
+import * as auth from "@/server/services/auth";
+import * as budgets from "@/server/services/budgets";
+import * as categories from "@/server/services/categories";
+import { loadDemo } from "@/server/services/demo";
+import * as goals from "@/server/services/goals";
+import * as investments from "@/server/services/investments";
+import * as movements from "@/server/services/movements";
+import * as recurrences from "@/server/services/recurrences";
+import { closeSession, openSession, requireCtx } from "@/server/session";
+import type { Result } from "./result";
+
+const text = (f: FormData, k: string) => { const v = f.get(k); return typeof v === "string" ? v : ""; };
+const optional = (f: FormData, k: string) => { const v = text(f, k); if (!v) return null; return uuid(v); };
+const uuid = (v: string) => { if (!z.guid().safeParse(v).success) throw new UserError("Selecciona una opción válida."); return v; };
+const id = (f: FormData, k = "id") => uuid(text(f, k));
+function pick<T extends string>(f: FormData, k: string, options: readonly T[]): T {
+  const v = text(f, k) as T;
+  if (!options.includes(v)) throw new UserError("Selecciona una opción válida.");
+  return v;
+}
+
+async function guard(fn: () => Promise<Extract<Result, { ok: true }>>): Promise<Result> {
+  try {
+    return await fn();
+  } catch (e) {
+    if (e instanceof UserError) return { ok: false, error: e.message };
+    if (e && typeof e === "object" && "digest" in e) throw e; // redirect()
+    console.error(e);
+    return { ok: false, error: "No se pudo guardar. Intenta de nuevo; si sigue fallando, revisa la terminal." };
+  }
+}
+async function run(fn: (ctx: Ctx) => Promise<string | { message: string; undoId?: string }>): Promise<Result> {
+  return guard(async () => {
+    const out = await fn(await requireCtx());
+    revalidatePath("/", "layout");
+    return typeof out === "string" ? { ok: true, message: out } : { ok: true, ...out };
+  });
+}
+
+/* ---------- Acceso ---------- */
+export async function registerAction(f: FormData): Promise<Result> {
+  const r = await guard(async () => { await openSession(await auth.register(await getDb(), text(f, "email"), text(f, "password"), text(f, "timeZone"))); return { ok: true }; });
+  if (r.ok) redirect("/");
+  return r;
+}
+export async function loginAction(f: FormData): Promise<Result> {
+  const r = await guard(async () => { await openSession(await auth.login(await getDb(), text(f, "email"), text(f, "password"))); return { ok: true }; });
+  if (r.ok) redirect("/");
+  return r;
+}
+export async function logoutAction() { await closeSession(); redirect("/entrar"); }
+export async function requestResetAction(f: FormData): Promise<Result> {
+  return guard(async () => {
+    const token = await auth.startReset(await getDb(), text(f, "email"));
+    // Sin servicio de correo en localhost, el enlace solo aparece en la terminal del servidor.
+    if (token) console.log(`\n[Cuentas Claras] Enlace para restablecer (vence en 1 hora):\n${process.env.APP_URL ?? "http://localhost:3000"}/restablecer?token=${token}\n`);
+    return { ok: true, message: "Si el correo tiene cuenta, el enlace está en la terminal donde corre la app." };
+  });
+}
+export async function resetAction(f: FormData): Promise<Result> {
+  const r = await guard(async () => { await openSession(await auth.finishReset(await getDb(), text(f, "token"), text(f, "password"))); return { ok: true }; });
+  if (r.ok) redirect("/");
+  return r;
+}
+export async function deleteUserAction(f: FormData): Promise<Result> {
+  const r = await guard(async () => { const c = await requireCtx(); await auth.deleteUser(c.db, c.userId, text(f, "password")); await closeSession(); return { ok: true }; });
+  if (r.ok) redirect("/registro");
+  return r;
+}
+export async function demoAction(): Promise<Result> { return run(async (c) => { await loadDemo(c); return "Datos de ejemplo cargados"; }); }
+
+/* ---------- Movimientos ---------- */
+function movementInput(f: FormData): movements.MovementInput {
+  const type = pick(f, "type", ["gasto", "ingreso", "traspaso"] as const);
+  const base = { type, amount: parseMoney(f.get("amount")), date: text(f, "date"), description: text(f, "description") };
+  if (type !== "traspaso") return { ...base, categoryId: optional(f, "categoryId"), accountId: optional(f, "accountId"), merchant: text(f, "merchant"), paymentMethod: text(f, "paymentMethod") };
+  const side = (k: string) => { const [kind, value = ""] = text(f, k).split(":"); return { account: kind === "a" ? uuid(value) : null, goal: kind === "g" ? uuid(value) : null }; };
+  const from = side("from"), to = side("to");
+  return { ...base, accountId: from.account, fromGoalId: from.goal, toAccountId: to.account, goalId: to.goal, received: text(f, "received") ? parseMoney(f.get("received"), { label: "El monto que llegó" }) : null };
+}
+export async function saveMovementAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const input = movementInput(f), key = optional(f, "id");
+    if (key) { await movements.updateMovement(c, key, input); return "Cambios guardados"; }
+    await movements.createMovement(c, input);
+    return { gasto: "Gasto registrado", ingreso: "Ingreso registrado", traspaso: "Traspaso registrado" }[input.type];
+  });
+}
+export async function deleteMovementAction(f: FormData): Promise<Result> { return run(async (c) => { await movements.deleteMovement(c, id(f)); return { message: "Movimiento eliminado", undoId: id(f) }; }); }
+export async function restoreMovementAction(f: FormData): Promise<Result> { return run(async (c) => { await movements.restoreMovement(c, id(f)); return "Movimiento recuperado"; }); }
+
+/* ---------- Programados ---------- */
+const FREQUENCIES = ["semanal", "quincenal", "mensual", "anual"] as const satisfies readonly Frequency[];
+export async function saveRecurrenceAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const key = optional(f, "id");
+    const input = { type: pick(f, "type", ["gasto", "ingreso"] as const), amount: parseMoney(f.get("amount")), categoryId: id(f, "categoryId"), accountId: optional(f, "accountId"), description: text(f, "description"), frequency: pick(f, "frequency", FREQUENCIES), nextDate: text(f, "nextDate") };
+    if (key) await recurrences.updateRecurrence(c, key, input); else await recurrences.createRecurrence(c, input);
+    return key ? "Cambios guardados" : "Movimiento programado";
+  });
+}
+export async function toggleRecurrenceAction(f: FormData): Promise<Result> { return run(async (c) => { const on = text(f, "active") === "true"; await recurrences.setRecurrenceActive(c, id(f), on); return on ? "Reanudado" : "Pausado"; }); }
+export async function deleteRecurrenceAction(f: FormData): Promise<Result> { return run(async (c) => { await recurrences.deleteRecurrence(c, id(f)); return "Programado eliminado"; }); }
+
+/* ---------- Categorías y presupuestos ---------- */
+export async function saveCategoryAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const key = optional(f, "id"), input = { name: text(f, "name"), color: text(f, "color") };
+    if (key) await categories.updateCategory(c, key, input); else await categories.createCategory(c, { ...input, type: pick(f, "type", ["gasto", "ingreso"] as const) });
+    return "Categoría guardada";
+  });
+}
+export async function archiveCategoryAction(f: FormData): Promise<Result> { return run(async (c) => { const a = text(f, "archived") === "true"; await categories.setCategoryArchived(c, id(f), a); return a ? "Categoría archivada" : "Categoría reactivada"; }); }
+export async function setBudgetAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.setBudget(c, id(f, "categoryId"), parseMoney(f.get("limit"), { label: "El límite" })); return "Presupuesto guardado"; }); }
+export async function removeBudgetAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.removeBudget(c, id(f, "categoryId")); return "Presupuesto quitado"; }); }
+export async function dismissAlertAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.dismissAlert(c, id(f, "categoryId"), Number(text(f, "threshold"))); return "Aviso cerrado"; }); }
+
+/* ---------- Cuentas ---------- */
+const CURRENCIES = ["MXN", "USD", "EUR"] as const;
+export async function createAccountAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const type = pick(f, "type", Object.keys(accounts.ACCOUNT_TYPES) as accounts.AccountType[]);
+    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }) });
+    return "Cuenta agregada";
+  });
+}
+export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution") }); return "Cambios guardados"; }); }
+export async function captureBalanceAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.captureBalance(c, id(f), parseMoney(f.get("balance"), { label: "El saldo", allowZero: true, allowNegative: true })); return "Saldo actualizado"; }); }
+export async function archiveAccountAction(f: FormData): Promise<Result> { return run(async (c) => { const a = text(f, "archived") === "true"; await accounts.setAccountArchived(c, id(f), a); return a ? "Cuenta archivada" : "Cuenta reactivada"; }); }
+export async function setRateAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const rate = Number(text(f, "rate").replace(/[$,\s]/g, ""));
+    await accounts.setRate(c, pick(f, "currency", ["USD", "EUR"] as const), Number.isFinite(rate) ? rate : 0);
+    return "Tipo de cambio actualizado";
+  });
+}
+
+/* ---------- Inversiones ---------- */
+const units = (f: FormData) => { const v = text(f, "units").replace(/,/g, ""); return /^\d+(\.\d{1,8})?$/.test(v) ? Number(v) : 0; };
+const cents = (f: FormData, k: string, label: string) => parseMoney(f.get(k), { label, allowZero: true });
+export async function addPositionAction(f: FormData): Promise<Result> {
+  return run(async (c) => { await investments.addPosition(c, id(f, "accountId"), { instrument: text(f, "instrument"), units: units(f), cost: cents(f, "cost", "El costo"), value: cents(f, "value", "El valor actual"), payFromCash: f.get("payFromCash") === "on" }); return "Posición agregada"; });
+}
+export async function editPositionAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.editPosition(c, id(f), { instrument: text(f, "instrument"), units: units(f), cost: cents(f, "cost", "El costo") }); return "Cambios guardados"; }); }
+export async function captureValueAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.captureValue(c, id(f), cents(f, "value", "El valor")); return "Valor actualizado"; }); }
+export async function sellPositionAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.sellPosition(c, id(f), cents(f, "amount", "El monto"), text(f, "date")); return "Venta registrada"; }); }
+export async function deletePositionAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.deletePosition(c, id(f)); return "Posición eliminada"; }); }
+export async function addEventAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.addEvent(c, id(f, "accountId"), { type: pick(f, "type", ["dividendo", "comision"] as const), amount: parseMoney(f.get("amount")), date: text(f, "date"), note: text(f, "note") }); return "Movimiento de inversión registrado"; }); }
+export async function deleteEventAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.deleteEvent(c, id(f)); return "Movimiento de inversión eliminado"; }); }
+
+/* ---------- Metas ---------- */
+const goalInput = (f: FormData) => ({
+  name: text(f, "name"), kind: pick(f, "kind", ["ahorro", "inversion"] as const), target: parseMoney(f.get("target"), { label: "El monto de la meta" }),
+  targetDate: text(f, "targetDate"), annualRate: text(f, "kind") === "inversion" ? parsePercent(f.get("annualRate"), "La tasa anual") : 0,
+});
+export async function createGoalAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    await goals.createGoal(c, { ...goalInput(f), initial: parseMoney(f.get("initial") || "0", { label: "El saldo inicial", allowZero: true }), initialInAccount: f.get("initialInAccount") === "on", linkedAccountId: text(f, "kind") === "inversion" ? optional(f, "linkedAccountId") : null });
+    return "Meta creada";
+  });
+}
+export async function updateGoalAction(f: FormData): Promise<Result> { return run(async (c) => { await goals.updateGoal(c, id(f), goalInput(f)); return "Meta actualizada"; }); }
+export async function deleteGoalAction(f: FormData): Promise<Result> {
+  const r = await run(async (c) => { await goals.deleteGoal(c, id(f), optional(f, "returnTo")); return "Meta eliminada"; });
+  if (r.ok) redirect("/metas");
+  return r;
+}
+
+/* ---------- Calculadora ---------- */
+const netSchema = z.object({
+  regime: z.enum(["sueldos", "asimilados", "resico", "empresarial"]), period: z.enum(["semanal", "quincenal", "mensual"]),
+  gross: z.number().int().positive(), aguinaldoDays: z.number().min(0).max(365), vacationDays: z.number().min(0).max(365), vacationPremium: z.number().min(0).max(1000),
+  others: z.array(z.object({ name: z.string().max(60), kind: z.enum(["monto", "porcentaje"]), value: z.number().min(0) })).max(10), clientWithholds: z.boolean(),
+  month: z.number().int().min(1).max(12), deductions: z.number().int().min(0), priorIncome: z.number().int().min(0), priorDeductions: z.number().int().min(0), priorPaid: z.number().int().min(0),
+});
+/** Recalcula en el servidor: nunca confía en el neto que mande el navegador. */
+export async function saveNetAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    let raw: unknown;
+    try { raw = JSON.parse(text(f, "input")); } catch { throw new UserError("Vuelve a calcular el neto."); }
+    const parsed = netSchema.safeParse(raw);
+    if (!parsed.success) throw new UserError("Revisa los datos de la calculadora.");
+    const input: NetInput = parsed.data;
+    const params = periodFor(await fiscalPeriods(), text(f, "month"));
+    const result = calculateNet(input, params);
+    if (result.net <= 0) throw new UserError("El neto debe ser mayor que cero para guardarlo.");
+    await recurrences.createRecurrence(c, { type: "ingreso", amount: result.net, categoryId: id(f, "categoryId"), accountId: optional(f, "accountId"), description: text(f, "description") || "Ingreso neto", frequency: input.period, nextDate: text(f, "nextDate") });
+    await c.db.query("insert into net_calculations (user_id, input, result, params_id) values ($1,$2,$3,$4)", [c.userId, JSON.stringify(input), JSON.stringify(result), params.id]);
+    return "Ingreso recurrente guardado";
+  });
+}

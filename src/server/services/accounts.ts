@@ -1,0 +1,136 @@
+import { daysBetween, type ISODate } from "@/domain/dates";
+import { UserError } from "@/domain/money";
+import { type Ctx, inTx } from "../context";
+
+export const ACCOUNT_TYPES = {
+  debito: "Débito", efectivo: "Efectivo", ahorro: "Ahorro", inversion: "Inversión", tarjeta: "Tarjeta de crédito", prestamo: "Préstamo",
+} as const;
+export type AccountType = keyof typeof ACCOUNT_TYPES;
+export type Currency = "MXN" | "USD" | "EUR";
+export const isDebt = (t: AccountType) => t === "tarjeta" || t === "prestamo";
+export const STALE_DAYS = 30;
+
+export interface Account {
+  id: string; name: string; institution: string; type: AccountType; currency: Currency; archived: boolean;
+  /** Efectivo o saldo, con signo: las deudas son negativas. */
+  cash: number;
+  /** Valor de las posiciones abiertas (solo inversión). */
+  positions: number;
+  value: number;
+  /** null si falta capturar el tipo de cambio. */
+  valueMxn: number | null;
+  asOf: ISODate; stale: boolean;
+}
+
+export interface Rate { currency: Currency; rate: number; as_of: ISODate; stale: boolean }
+
+export async function listRates({ db, userId, today }: Ctx): Promise<Rate[]> {
+  const rows = await db.query<Omit<Rate, "stale">>(
+    "select distinct on (currency) currency, rate, as_of from exchange_rates where user_id=$1 order by currency, as_of desc, created_at desc", [userId]);
+  return rows.map((r) => ({ ...r, stale: daysBetween(r.as_of, today) > STALE_DAYS }));
+}
+
+export async function setRate({ db, userId, today }: Ctx, currency: Currency, rate: number) {
+  if (!(rate > 0 && rate < 10_000)) throw new UserError("El tipo de cambio debe ser mayor que cero.");
+  await db.query("insert into exchange_rates (user_id, currency, rate, as_of) values ($1,$2,$3,$4)", [userId, currency, rate, today]);
+}
+
+export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<Account[]> {
+  const { db, userId, today } = ctx;
+  const rows = await db.query<Omit<Account, "value" | "valueMxn" | "stale">>(
+    `with snap as (
+       select distinct on (account_id) account_id, balance_cents, as_of, created_at
+         from account_snapshots where user_id=$1 and as_of <= $2 order by account_id, as_of desc, created_at desc
+     ), vals as (
+       select distinct on (p.id) p.account_id, v.value_cents, v.as_of
+         from positions p join position_values v on v.position_id = p.id
+        where p.user_id=$1 and p.closed_on is null order by p.id, v.as_of desc, v.created_at desc
+     ), pos as (select account_id, sum(value_cents)::bigint total, min(as_of) as_of from vals group by 1)
+     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived,
+            (s.balance_cents + coalesce((
+              select sum(f.delta) from account_flows f
+               where f.user_id=$1 and f.account_id=a.id and f.date <= $2
+                 and (f.date > s.as_of or (f.date = s.as_of and f.created_at > s.created_at))), 0))::bigint as cash,
+            coalesce(pos.total, 0)::bigint as positions,
+            case when a.type='inversion' and pos.as_of is not null then least(pos.as_of, s.as_of) else s.as_of end as "asOf"
+       from accounts a join snap s on s.account_id=a.id left join pos on pos.account_id=a.id
+      where a.user_id=$1 and ($3 or a.archived_at is null)
+      order by array_position(array['debito','efectivo','ahorro','inversion','tarjeta','prestamo'], a.type), lower(a.name)`,
+    [userId, today, includeArchived]);
+  const rates = new Map((await listRates(ctx)).map((r) => [r.currency, r.rate]));
+  return rows.map((r) => {
+    const value = r.cash + r.positions;
+    const rate = r.currency === "MXN" ? 1 : rates.get(r.currency);
+    return { ...r, value, valueMxn: rate === undefined ? null : Math.round(value * rate), stale: daysBetween(r.asOf, today) > STALE_DAYS };
+  });
+}
+
+export async function getAccount(ctx: Ctx, id: string): Promise<Account> {
+  const found = (await listAccounts(ctx, true)).find((a) => a.id === id);
+  if (!found) throw new UserError("No encontramos esa cuenta.");
+  return found;
+}
+
+export interface AccountInput { name: string; institution: string }
+function clean(i: AccountInput) {
+  const name = i.name.trim();
+  if (!name || name.length > 60) throw new UserError("El nombre debe tener entre 1 y 60 caracteres.");
+  return { name, institution: i.institution.trim().slice(0, 60) };
+}
+
+/** `balance` siempre positivo o cero en deudas: es lo que se debe. */
+export async function createAccount(ctx: Ctx, input: AccountInput & { type: AccountType; currency: Currency; balance: number }) {
+  const { name, institution } = clean(input);
+  return inTx(ctx, async ({ db, userId, today }) => {
+    const [a] = await db.query<{ id: string }>(
+      "insert into accounts (user_id, name, institution, type, currency) values ($1,$2,$3,$4,$5) returning id",
+      [userId, name, institution, input.type, input.currency]);
+    await db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
+      [userId, a!.id, isDebt(input.type) ? -input.balance : input.balance, today]);
+    return a!.id;
+  });
+}
+export async function renameAccount({ db, userId }: Ctx, id: string, input: AccountInput) {
+  const { name, institution } = clean(input);
+  await db.query("update accounts set name=$3, institution=$4 where id=$1 and user_id=$2", [id, userId, name, institution]);
+}
+export async function captureBalance(ctx: Ctx, id: string, balance: number) {
+  const a = await getAccount(ctx, id);
+  await ctx.db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
+    [ctx.userId, id, isDebt(a.type) ? -balance : balance, ctx.today]);
+}
+export async function setAccountArchived(ctx: Ctx, id: string, archived: boolean) {
+  const a = await getAccount(ctx, id);
+  if (archived) {
+    if (a.value !== 0) throw new UserError("Deja la cuenta en cero antes de archivarla, para que tu patrimonio siga cuadrando.");
+    const [goal] = await ctx.db.query("select 1 from goals where user_id=$1 and linked_account_id=$2 and deleted_at is null", [ctx.userId, id]);
+    if (goal) throw new UserError("Una meta está vinculada a esta cuenta. Elimina la meta primero.");
+    const [rec] = await ctx.db.query("select 1 from recurrences where user_id=$1 and account_id=$2 and active", [ctx.userId, id]);
+    if (rec) throw new UserError("Un movimiento programado usa esta cuenta. Páusalo antes de archivarla.");
+  }
+  await ctx.db.query("update accounts set archived_at = case when $3 then now() end where id=$1 and user_id=$2", [id, ctx.userId, archived]);
+}
+export function balanceHistory({ db, userId }: Ctx, id: string) {
+  return db.query<{ id: string; balance: number; as_of: ISODate }>(
+    "select id, balance_cents as balance, as_of from account_snapshots where user_id=$1 and account_id=$2 order by as_of desc, created_at desc limit 12", [userId, id]);
+}
+
+export interface NetWorth { liquid: number; goals: number; investments: number; debts: number; total: number; missingRates: Currency[] }
+
+export async function netWorth(ctx: Ctx, accounts?: Account[]): Promise<NetWorth> {
+  const list = accounts ?? (await listAccounts(ctx));
+  const sum = (f: (a: Account) => boolean) => list.filter(f).reduce((s, a) => s + (a.valueMxn ?? 0), 0);
+  // Lo apartado en metas salió de una cuenta (o nunca estuvo en una); lo demás ya está en los saldos.
+  const [held] = await ctx.db.query<{ cents: number }>(
+    `select (coalesce((select sum(initial_cents) from goals where user_id=$1 and not initial_in_account and linked_account_id is null and (deleted_at is null or exists
+               (select 1 from movements m where m.from_goal_id=goals.id and m.deleted_at is null))),0)
+           + coalesce((select sum(amount_cents) from movements where user_id=$1 and deleted_at is null and goal_id is not null and account_id is not null and date <= $2),0)
+           - coalesce((select sum(amount_cents) from movements where user_id=$1 and deleted_at is null and from_goal_id is not null and date <= $2),0))::bigint as cents`,
+    [ctx.userId, ctx.today]);
+  const liquid = sum((a) => ["debito", "efectivo", "ahorro"].includes(a.type));
+  const investments = sum((a) => a.type === "inversion");
+  const debts = sum((a) => isDebt(a.type));
+  const goals = held!.cents;
+  return { liquid, goals, investments, debts, total: liquid + goals + investments + debts,
+    missingRates: [...new Set(list.filter((a) => a.valueMxn === null).map((a) => a.currency))] };
+}

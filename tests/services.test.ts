@@ -221,6 +221,50 @@ describe("hacia adelante y hacia atrás", () => {
   });
 });
 
+describe("una sola fecha de un programado", () => {
+  const pay = async (o: object = {}) => rec.createRecurrence(ctx, { type: "ingreso", amount: 1_000_000, categoryId: await cat("Sueldo"), accountId: null, description: "Sueldo", frequency: "mensual", nextDate: "2027-01-15", ...o });
+  const only = async () => (await rec.listRecurrences(ctx))[0]!.id;
+  it("sin cuenta también suma y resta en la proyección", async () => {
+    await debit(500_000); await pay();
+    await rec.createRecurrence(ctx, { type: "gasto", amount: 300_000, categoryId: await cat("Vivienda"), accountId: null, description: "Renta", frequency: "mensual", nextDate: "2027-01-20" });
+    const f = await forecast(ctx, "2027-01-31");
+    expect([f.start, f.balanceOn("2027-01-15"), f.balanceOn("2027-01-20")]).toEqual([500_000, 1_500_000, 1_200_000]);
+    const a = await debit(0);
+    expect(await rec.assignAccount(ctx, a)).toBe(2);
+    await rec.processDue({ ...ctx, today: "2027-01-20" });
+    expect(await cash(a, { ...ctx, today: "2027-01-20" })).toBe(700_000);
+  });
+  it("cambia el monto de una fecha, omite otra y deja las demás igual", async () => {
+    await pay();
+    await rec.setOccurrence(ctx, await only(), "2027-02-15", { amount: 1_003_050 });
+    await rec.setOccurrence(ctx, await only(), "2027-03-15", { skipped: true });
+    const f = await forecast(ctx, "2027-04-30");
+    expect(f.items.map((i) => i.amount)).toEqual([1_000_000, 1_003_050, 1_000_000]);
+    expect(f.skipped.map((i) => i.date)).toEqual(["2027-03-15"]);
+    expect(f.balanceOn("2027-04-30")).toBe(3_003_050);
+    const later = { ...ctx, today: "2027-04-20" };
+    expect(await rec.processDue(later)).toBe(3);
+    expect((await mov.listMovements(later, {})).map((m) => [m.date, m.amount])).toEqual([["2027-04-15", 1_000_000], ["2027-02-15", 1_003_050], ["2027-01-15", 1_000_000]]);
+    await expect(rec.setOccurrence(later, await only(), "2027-02-15", { amount: 5 })).rejects.toThrow(/ya se registró/);
+  });
+  it("se deshace, rechaza fechas ajenas y se limpia al cambiar el calendario", async () => {
+    await pay({ endDate: "2027-03-15" });
+    const id = await only();
+    for (const d of ["2027-02-16", "2027-04-15"]) await expect(rec.setOccurrence(ctx, id, d, { skipped: true })).rejects.toThrow();
+    await rec.setOccurrence(ctx, id, "2027-02-15", { skipped: true });
+    await rec.setOccurrence(ctx, id, "2027-02-15", null);
+    expect(await rec.listOverrides(ctx)).toEqual([]);
+    await rec.setOccurrence(ctx, id, "2027-02-15", { amount: 7 });
+    const [r] = await rec.listRecurrences(ctx);
+    await rec.updateRecurrence(ctx, id, { ...r!, amount: 2_000_000 });
+    expect(await rec.listOverrides(ctx)).toHaveLength(1);
+    await rec.updateRecurrence(ctx, id, { ...r!, nextDate: "2027-01-10" });
+    expect(await rec.listOverrides(ctx)).toEqual([]);
+    const other = await newUser();
+    await expect(rec.setOccurrence(other, id, "2027-01-10", { skipped: true })).rejects.toThrow();
+  });
+});
+
 describe("tasa de las deudas", () => {
   it("se guarda, se corrige y estima el interés sin tocar el saldo", async () => {
     const t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 1_000_000, annualRate: 60 });

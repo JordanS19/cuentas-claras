@@ -164,6 +164,15 @@ export async function saveRecurrenceAction(f: FormData): Promise<Result> {
     return key ? "Cambios guardados" : "Movimiento programado";
   });
 }
+/** Cambia una sola fecha de un programado: `mode` es monto, omitir o normal. */
+export async function occurrenceAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const mode = f.get("skip") === "on" ? "omitir" : pick(f, "mode", ["monto", "normal"] as const);
+    await recurrences.setOccurrence(c, id(f), text(f, "date"), mode === "omitir" ? { skipped: true } : mode === "normal" ? null : { amount: parseMoney(f.get("amount")) });
+    return mode === "omitir" ? "Esta vez no se registrará" : mode === "normal" ? "Vuelve a lo programado" : "Cambio guardado solo para esta fecha";
+  });
+}
+export async function assignAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await recurrences.assignAccount(c, id(f, "accountId")); return "Cuenta asignada"; }); }
 export async function toggleRecurrenceAction(f: FormData): Promise<Result> { return run(async (c) => { const on = text(f, "active") === "true"; await recurrences.setRecurrenceActive(c, id(f), on); return on ? "Reanudado" : "Pausado"; }); }
 export async function deleteRecurrenceAction(f: FormData): Promise<Result> { return run(async (c) => { await recurrences.deleteRecurrence(c, id(f)); return "Programado eliminado"; }); }
 

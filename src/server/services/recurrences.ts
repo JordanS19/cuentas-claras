@@ -10,6 +10,12 @@ export interface Recurrence {
   /** Último día en que puede registrarse, incluido; null si no termina. */
   endDate: ISODate | null;
 }
+export interface Override { recurrenceId: string; date: ISODate; amount: number | null; skipped: boolean }
+export const listOverrides = ({ db, userId }: Ctx) =>
+  db.query<Override>('select recurrence_id as "recurrenceId", date, amount_cents as amount, skipped from recurrence_overrides where user_id=$1', [userId]);
+export const overrideKey = (recurrenceId: string, date: ISODate) => `${recurrenceId} ${date}`;
+export const overrideMap = (list: Override[]) => new Map(list.map((o) => [overrideKey(o.recurrenceId, o.date), o]));
+
 /** Ya no quedan fechas por registrar. */
 export const hasEnded = (r: Pick<Recurrence, "nextDate" | "endDate">) => r.endDate !== null && r.nextDate > r.endDate;
 export interface RecurrenceInput {
@@ -60,8 +66,30 @@ export async function updateRecurrence(ctx: Ctx, id: string, i: RecurrenceInput)
       frequency=$10, anchor_day=$11, next_date=$12, end_date=$13 where id=$1 and user_id=$2`, [id, c.userId, ...values(i)]);
     // Sin cambio de fecha se respeta el día original (p. ej. 31 en meses cortos).
     if (old.nextDate === i.nextDate) await c.db.query("update recurrences set anchor_day=$3 where id=$1 and user_id=$2", [id, c.userId, old.anchorDay]);
+    // Con otro calendario, los cambios de una sola fecha ya no corresponden a ninguna.
+    if (old.nextDate !== i.nextDate || old.frequency !== i.frequency) await c.db.query("delete from recurrence_overrides where recurrence_id=$1 and user_id=$2", [id, c.userId]);
     await runDue(c);
   });
+}
+/** Cambia una sola fecha futura; las demás siguen igual. `null` la regresa a lo programado. */
+export async function setOccurrence(ctx: Ctx, id: string, date: ISODate, change: { amount: number } | { skipped: true } | null) {
+  await inTx(ctx, async (c) => {
+    const [r] = await listRecurrences(c, id);
+    if (!r || !isISODate(date)) throw new UserError("No encontramos ese movimiento programado.");
+    let d = r.nextDate;
+    while (d < date && d <= addMonths(c.today, 60)) d = nextOccurrence(d, r.frequency, r.anchorDay);
+    if (d !== date || (r.endDate && date > r.endDate)) throw new UserError("Esa fecha ya se registró o ya no está programada. Actualiza la página.");
+    await c.db.query("delete from recurrence_overrides where recurrence_id=$1 and user_id=$2 and date=$3", [id, c.userId, date]);
+    if (!change || ("amount" in change && change.amount === r.amount)) return;
+    await c.db.query("insert into recurrence_overrides (user_id, recurrence_id, date, amount_cents, skipped) values ($1,$2,$3,$4,$5)",
+      [c.userId, id, date, "amount" in change ? change.amount : null, "skipped" in change]);
+  });
+}
+/** Pone cuenta a los programados que no tienen, para que al registrarse muevan un saldo. */
+export async function assignAccount(ctx: Ctx, accountId: string): Promise<number> {
+  const a = await getAccount(ctx, accountId);
+  if (a.archived || a.currency !== "MXN" || a.type === "inversion") throw new UserError("Elige una cuenta en pesos que no sea de inversión.");
+  return (await ctx.db.query("update recurrences set account_id=$2 where user_id=$1 and account_id is null returning id", [ctx.userId, accountId])).length;
 }
 export async function setRecurrenceActive(ctx: Ctx, id: string, active: boolean) {
   await inTx(ctx, async (c) => {
@@ -87,11 +115,13 @@ export async function processDue(ctx: Ctx): Promise<number> {
 }
 async function runDue(ctx: Ctx): Promise<number> {
   let created = 0;
+  const overrides = overrideMap(await listOverrides(ctx));
   for (const r of await listRecurrences(ctx)) {
     if (!r.active) continue;
     let next = r.nextDate;
     while (next <= ctx.today && (!r.endDate || next <= r.endDate)) {
-      const id = await createMovement(ctx, { type: r.type, amount: r.amount, date: next, categoryId: r.categoryId, accountId: r.accountId, description: r.description, merchant: r.merchant, paymentMethod: r.paymentMethod },
+      const change = overrides.get(overrideKey(r.id, next));
+      const id = change?.skipped ? null : await createMovement(ctx, { type: r.type, amount: change?.amount ?? r.amount, date: next, categoryId: r.categoryId, accountId: r.accountId, description: r.description, merchant: r.merchant, paymentMethod: r.paymentMethod },
         { origin: "recurrente", recurrenceId: r.id, recurrenceDate: next });
       if (id) created++;
       next = nextOccurrence(next, r.frequency, r.anchorDay);

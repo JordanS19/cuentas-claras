@@ -73,10 +73,14 @@ describe("importar y sesiones", () => {
   it("un archivo de sesión devuelve todo igual, también en otra cuenta", async () => {
     const a = await user(db);
     await loadDemo(a);
+    const { setOccurrence, listOverrides, listRecurrences } = await import("@/server/services/recurrences");
+    const [r] = await listRecurrences(a);
+    await setOccurrence(a, r!.id, r!.nextDate, { amount: 123 });
     const before = await view(a), text = JSON.stringify(await exportSession(db, a.userId));
     expect(text).not.toContain("clave");
     await db.query("delete from movements where user_id=$1", [a.userId]);
     await replaceData(db, a.userId, parseSessionFile(text));
+    expect((await listOverrides(a)).map((o) => o.amount)).toEqual([123]);
     expect(await view(a)).toEqual(before);
     const b = await auth.registerFromFile(db, "b@prueba.mx", PASS, "America/Hermosillo", parseSessionFile(text));
     expect(await view({ ...a, userId: b })).toEqual(before);

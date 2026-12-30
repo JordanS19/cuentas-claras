@@ -7,6 +7,7 @@ import type { Ctx } from "./context";
 import { getDb } from "./db";
 import { listAccounts } from "./services/accounts";
 import { createSession, destroySession, sessionUser } from "./services/auth";
+import { cardStatuses } from "./services/cards";
 import { listCategories } from "./services/categories";
 import { listGoals } from "./services/goals";
 import { processDue } from "./services/recurrences";
@@ -41,12 +42,15 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
 });
 
 export const getAccounts = cache(async () => listAccounts(await requireCtx()));
+export const getCards = cache(async () => cardStatuses(await requireCtx(), await getAccounts()));
 export const getGoals = cache(async () => listGoals(await requireCtx()));
 
 export interface FormOptions {
   today: string; lastAccountId: string;
   categories: { id: string; name: string; type: string }[];
-  accounts: { id: string; name: string; type: string; currency: string; payFromId: string | null }[];
+  accounts: { id: string; name: string; type: string; currency: string; payFromId: string | null;
+    /** Crédito que le queda a una tarjeta y su próxima fecha límite, si se conocen. */
+    available: number | null; nextDue: string | null }[];
   goals: { id: string; name: string }[];
 }
 export const getFormOptions = cache(async (): Promise<FormOptions> => {
@@ -55,10 +59,11 @@ export const getFormOptions = cache(async (): Promise<FormOptions> => {
     listCategories(ctx), getAccounts(), getGoals(),
     ctx.db.query<{ id: string }>("select account_id as id from movements where user_id=$1 and deleted_at is null and type='gasto' and origin='manual' order by created_at desc limit 1", [ctx.userId]),
   ]);
+  const cards = await getCards();
   return {
     today: ctx.today, lastAccountId: last[0]?.id ?? "",
     categories: categories.map(({ id, name, type }) => ({ id, name, type })),
-    accounts: accounts.map(({ id, name, type, currency, payFromId }) => ({ id, name, type, currency, payFromId })),
+    accounts: accounts.map(({ id, name, type, currency, payFromId }) => { const card = cards.find((c) => c.id === id); return { id, name, type, currency, payFromId, available: card?.available ?? null, nextDue: card?.nextDue ?? null }; }),
     goals: goals.filter((g) => !g.linkedAccountId).map(({ id, name }) => ({ id, name })),
   };
 });

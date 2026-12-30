@@ -2,6 +2,7 @@ import Link from "next/link";
 import { demoAction } from "@/app/actions";
 import { AccountForm } from "@/components/account-form";
 import { Gain, Ring, Status, Tube, WorthLine, budgetRest } from "@/components/bits";
+import { cardDue } from "@/components/card-line";
 import { cashChoices, debtChoices, goalChoices, payingChoices, positionChoices, sourceChoices } from "@/components/choices";
 import { GoalForm } from "@/components/goal-form";
 import { BudgetForm } from "@/components/budget-form";
@@ -15,7 +16,7 @@ import { earns, monthlyInterestMxn, netWorth, netWorthHistory } from "@/server/s
 import { listBudgets } from "@/server/services/budgets";
 import { listInvestments } from "@/server/services/investments";
 import { listMovements } from "@/server/services/movements";
-import { getAccounts, getFormOptions, getGoals, requireCtx } from "@/server/session";
+import { getAccounts, getCards, getFormOptions, getGoals, requireCtx } from "@/server/session";
 
 const month = (d: string) => formatMonth(d).split(" ")[0]!.toLowerCase();
 export default async function Home() {
@@ -28,6 +29,7 @@ export default async function Home() {
       <p>¿Ya tienes un archivo de sesión o un CSV? <Link href="/ajustes">Cárgalo desde Ajustes</Link>.</p></section>
   );
   const first = history[0], change = first && history.length > 1 ? worth.total - first.total : 0;
+  const urgent = (await getCards()).filter((c) => c.pending).sort((a, b) => a.pending!.due.localeCompare(b.pending!.due)).slice(0, 3);
   const earned = monthlyInterestMxn(accounts.filter((a) => earns(a.type)));
   const debts = accounts.filter((a) => ["tarjeta", "prestamo"].includes(a.type) && a.value < 0), sources = sourceChoices(accounts);
   const positions = investments.flatMap((a) => a.openPositions.map((p) => ({ ...p, currency: a.currency }))).slice(0, 3);
@@ -44,7 +46,7 @@ export default async function Home() {
         </section>
         <div className="stack even" style={{ flex: "1 1 19rem" }}>
           <section className="tile peach"><h2>Disponible en cuentas</h2><div className="head"><p className="big">{formatMoney(worth.liquid)}</p>{cashChoices(accounts).length ? <Modal trigger="Actualizar saldo" title="Actualizar saldo" className="button quiet"><CaptureForm kind="saldo" options={cashChoices(accounts)} /></Modal> : <Modal trigger="Agregar cuenta" title="Agregar cuenta" className="button quiet"><AccountForm sources={payingChoices(accounts)} /></Modal>}</div>{earned > 0 && <small>Genera unos {formatMoney(earned)} al mes</small>}</section>
-          <section className="tile dark"><h2>Deudas</h2><div className="head"><p className="big">{formatMoney(-worth.debts)}</p>{debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sources} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>}</div><small>{debts.length ? debts.map((a) => a.name).join(", ") : "No tienes deudas registradas."}</small></section>
+          <section className="tile dark"><h2>Deudas</h2><div className="head"><p className="big">{formatMoney(-worth.debts)}</p>{debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sources} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>}</div>{urgent.length ? urgent.map((c) => <small key={c.id}><Link href={`/cuentas/${c.id}`}>{c.name}</Link>: {cardDue(c)!.replace(/^[TP]/, (x) => x.toLowerCase())}</small>) : <small>{debts.length ? debts.map((a) => a.name).join(", ") : "No tienes deudas registradas."}</small>}</section>
         </div>
       </div>
       <div className="mosaic">

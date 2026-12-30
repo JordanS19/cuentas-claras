@@ -28,7 +28,7 @@ export function RecurrenceForm({ options, r, date, debt }: { options: FormOption
         {!paying && <div className="pair"><label key={type}>Categoría<select name="categoryId" required defaultValue={r?.type === type ? (r.categoryId ?? "") : ""}><option value="">Elige una categoría</option>{options.categories.filter((c) => c.type === type).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <AccountSelect key={`a${type}`} label={type === "gasto" ? "Se paga con" : "Llega a"} spending={type === "gasto"} accounts={pesos} value={r && r.type !== "traspaso" ? (r.accountId ?? "") : ""} /></div>}
         <div className="pair"><label>Se repite<select name="frequency" defaultValue={r?.frequency ?? "mensual"}><option value="semanal">Cada semana</option><option value="quincenal">Cada quincena (15 y último)</option><option value="mensual">Cada mes</option><option value="anual">Cada año</option></select></label>
-          <label>Próxima fecha<input type="date" name="nextDate" min={options.today} required defaultValue={r && r.nextDate >= options.today ? r.nextDate : (date ?? options.today)} /></label></div>
+          <label key={paying ? to : "x"}>Próxima fecha<input type="date" name="nextDate" min={options.today} required defaultValue={r && r.nextDate >= options.today ? r.nextDate : (date ?? (paying ? debts.find((a) => a.id === to)?.nextDue : null) ?? options.today)} /></label></div>
         <label>Termina el (opcional)<input type="date" name="endDate" min={options.today} defaultValue={r?.endDate ?? ""} /><small>{paying ? "El día de tu último pago." : "Por ejemplo, el día que acaba tu contrato."} Después de esa fecha ya no se registra. Vacío: sigue hasta que lo pauses.</small></label>
       </>}
     </ActionForm>

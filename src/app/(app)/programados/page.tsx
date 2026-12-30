@@ -6,11 +6,12 @@ import { EditOccurrence } from "@/components/occurrence-form";
 import { RecurrenceForm } from "@/components/recurrence-form";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
 import { addDays, addMonths, formatDate, formatMonth, isISODate, monthStart, occurrencesLeft } from "@/domain/dates";
+import { dayInMonth } from "@/domain/cards";
 import { formatMoney } from "@/domain/money";
 import { type ForecastItem, forecast, lowestPoint } from "@/server/services/forecast";
 import { listMovements } from "@/server/services/movements";
 import { type Override, type Recurrence, hasEnded, listOverrides, listRecurrences, recurrenceName } from "@/server/services/recurrences";
-import { getAccounts, getFormOptions, requireCtx } from "@/server/session";
+import { getAccounts, getCards, getFormOptions, requireCtx } from "@/server/session";
 export const metadata = { title: "Movimientos programados" };
 const EVERY = { semanal: "cada semana", quincenal: "cada quincena", mensual: "cada mes", anual: "cada año" };
 const weekday = (d: string) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -38,11 +39,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const soon = addDays(ctx.today, 31), until = last > soon ? last : soon;
   const [items, changes, options, ahead, past] = await Promise.all([listRecurrences(ctx), listOverrides(ctx), getFormOptions(), forecast(ctx, until, await getAccounts()), first <= ctx.today ? listMovements(ctx, { from: first, to: last < ctx.today ? last : ctx.today }, 5_000) : []]);
   const low = lowestPoint({ ...ahead, items: ahead.items.filter((i) => i.date <= soon) });
+  const status = await getCards(), cardAccounts = (await getAccounts()).filter((a) => a.type === "tarjeta");
+  const marksOn = (d: string) => cardAccounts.flatMap((a) => {
+    const pending = status.find((c) => c.id === a.id)?.pending;
+    return [...(a.cutDay && dayInMonth(a.cutDay, d) === d ? [`Corte de ${a.name}`] : []), ...(a.dueDay && dayInMonth(a.dueDay, d) === d ? [`Límite de pago de ${a.name}${pending?.due === d && pending.amount ? `: ${formatMoney(pending.amount)}` : ""}`] : [])];
+  });
   const cells: Cell[] = [];
   for (let d = first; d <= last; d = addDays(d, 1)) {
     const isPast = d < ctx.today, done = past.filter((m) => m.date === d), sum = (type: string) => done.reduce((s, m) => s + (m.type === type ? m.amount : 0), 0), spent = sum("gasto"), got = sum("ingreso"), balance = ahead.balanceOn(d);
     cells.push({ date: d, day: `${Number(d.slice(8))}${d === ctx.today ? " hoy" : ""}`, title: formatDate(d, "long"), out: d.slice(0, 7) !== month.slice(0, 7), past: isPast, today: d === ctx.today, low: low !== null && d >= low.date && d <= soon && balance === low.balance,
-      items: ahead.items.filter((i) => i.date === d).map((i) => cellItem(i)), skipped: ahead.skipped.filter((i) => i.date === d).map((i) => cellItem(i, true)), done,
+      items: ahead.items.filter((i) => i.date === d).map((i) => cellItem(i)), skipped: ahead.skipped.filter((i) => i.date === d).map((i) => cellItem(i, true)), done, marks: marksOn(d),
       summary: [...(got ? [`Recibiste ${formatMoney(got)}`] : []), ...(spent ? [`Gastaste ${formatMoney(spent)}`] : [])], opening: formatMoney(ahead.balanceOn(addDays(d, -1))), balance: isPast ? null : formatMoney(balance) });
   }
   const agenda = [...ahead.items.map((i) => ({ ...i, off: false })), ...ahead.skipped.map((i) => ({ ...i, off: true }))].filter((i) => i.date >= month && i.date <= end).sort((a, b) => a.date.localeCompare(b.date));
@@ -58,8 +64,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       <nav className="inline" aria-label="Mes">{month > addMonths(now, -24) && <Link className="button quiet" href={link(addMonths(month, -1))}>{formatMonth(addMonths(month, -1))}</Link>}<strong style={{ padding: "0 .75rem" }}>{formatMonth(month)}</strong>{month < horizon && <Link className="button quiet" href={link(addMonths(month, 1))}>{formatMonth(addMonths(month, 1))}</Link>}</nav>
       <Calendar key={month} cells={cells} options={options} initial={selected} />
       <ul className="rows agenda" aria-label={`Agenda de ${formatMonth(month).toLowerCase()}`}>
-        {agenda.map((i, k) => <li key={k} className={low?.date === i.date ? "low" : ""}><strong>{["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][weekday(i.date)]}<br /><small>{formatDate(i.date).replace(/ \d{4}$/, "")}</small></strong><span>{i.title}<br />{i.off ? <small>Esta vez no ocurre</small> : <strong className={`num ${i.amount > 0 ? "" : "hot"}`}>{signed(i.amount)}</strong>}{cellItem(i, i.off).note && <small>{cellItem(i, i.off).note}</small>}{i.occurrence && <EditOccurrence key={`${i.occurrence.recurrenceId}${i.date}${i.off}`} o={cellItem(i, i.off).occurrence!} />}</span><strong className="num">{formatMoney(ahead.balanceOn(i.date))}</strong></li>)}
-        {!agenda.length && <li style={{ display: "block" }}>No hay nada programado en este mes.</li>}
+        {cells.filter((c) => !c.out && c.marks.length).map((c) => <li key={`m${c.date}`} style={{ order: Number(c.date.slice(8)) }}><strong>{["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][weekday(c.date)]}<br /><small>{formatDate(c.date).replace(/ \d{4}$/, "")}</small></strong><span>{c.marks.join(". ")}</span></li>)}
+        {agenda.map((i, k) => <li key={k} className={low?.date === i.date ? "low" : ""} style={{ order: Number(i.date.slice(8)) }}><strong>{["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][weekday(i.date)]}<br /><small>{formatDate(i.date).replace(/ \d{4}$/, "")}</small></strong><span>{i.title}<br />{i.off ? <small>Esta vez no ocurre</small> : <strong className={`num ${i.amount > 0 ? "" : "hot"}`}>{signed(i.amount)}</strong>}{cellItem(i, i.off).note && <small>{cellItem(i, i.off).note}</small>}{i.occurrence && <EditOccurrence key={`${i.occurrence.recurrenceId}${i.date}${i.off}`} o={cellItem(i, i.off).occurrence!} />}</span><strong className="num">{formatMoney(ahead.balanceOn(i.date))}</strong></li>)}
+        {!agenda.length && !cells.some((c) => !c.out && c.marks.length) && <li style={{ display: "block" }}>No hay nada programado en este mes.</li>}
       </ul>
       <p className="hint">El saldo es lo que tendrás en débito, efectivo y ahorro al terminar el día: lo del día anterior, más ingresos, menos gastos. Un cargo a tu tarjeta cuenta hasta que la pagas.</p>
       <section><h2>Todo lo que se repite</h2>

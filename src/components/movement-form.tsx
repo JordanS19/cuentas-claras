@@ -12,7 +12,7 @@ import { ActionButton, ActionForm } from "./ui";
 const METHODS = ["Efectivo", "Tarjeta de débito", "Tarjeta de crédito", "Transferencia", "Domiciliación", "Otro"];
 const ASK = { gasto: "¿Cuánto gastaste?", ingreso: "¿Cuánto recibiste?", traspaso: "¿Cuánto vas a mover?" };
 
-export function MovementForm({ options, movement: m, type: fixed = "gasto", date, initial }: { options: FormOptions; movement?: Movement; type?: MovementType; date?: string; initial?: { to?: string; from?: string } }) {
+export function MovementForm({ options, movement: m, type: fixed = "gasto", date, initial, account }: { options: FormOptions; movement?: Movement; type?: MovementType; date?: string; initial?: { to?: string; from?: string }; account?: string }) {
   const [type, setType] = useState<MovementType>(m?.type ?? fixed);
   const [from, setFrom] = useState(m?.type === "traspaso" ? (m.accountId ? `a:${m.accountId}` : m.fromGoalId ? `g:${m.fromGoalId}` : "") : (initial?.from ?? ""));
   const [to, setTo] = useState(m?.type === "traspaso" ? (m.toAccountId ? `a:${m.toAccountId}` : `g:${m.goalId}`) : (initial?.to ?? ""));
@@ -21,7 +21,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
   if (m?.categoryId && m.type === type && !cats.some((c) => c.id === m.categoryId)) cats.push({ id: m.categoryId, name: `${m.category} (archivada)`, type });
   const accounts = [...options.accounts];
   for (const [id, name, currency] of [[m?.accountId, m?.account, m?.currency], [m?.toAccountId, m?.toAccount, m?.toCurrency]] as const) {
-    if (id && !accounts.some((a) => a.id === id)) accounts.push({ id, name: `${name} (archivada)`, type: "debito", currency: currency ?? "MXN", payFromId: null });
+    if (id && !accounts.some((a) => a.id === id)) accounts.push({ id, name: `${name} (archivada)`, type: "debito", currency: currency ?? "MXN", payFromId: null, available: null, nextDue: null });
   }
   const goals = [...options.goals];
   for (const [id, name] of [[m?.goalId, m?.goal], [m?.fromGoalId, m?.fromGoal]] as const) if (id && !goals.some((g) => g.id === id)) goals.push({ id, name: `${name} (eliminada)` });
@@ -54,7 +54,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
         )}
         <div className="pair">
           <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? date ?? options.today} /></label>
-          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} accounts={spending} value={m ? (m.accountId ?? "") : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")} />}
+          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} accounts={spending} value={m ? (m.accountId ?? "") : account ? account : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")} />}
         </div>
         <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>
           <summary>Más detalles</summary>

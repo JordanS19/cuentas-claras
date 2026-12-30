@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { archiveAccountAction, renameAccountAction } from "@/app/actions";
-import { PayFromField, RateField } from "@/components/account-form";
+import { CardFields, PayFromField, RateField } from "@/components/account-form";
 import { AsOf } from "@/components/bits";
+import { MovementForm } from "@/components/movement-form";
 import { MovementList } from "@/components/movement-list";
+import { CreditMeter, cardDue } from "@/components/card-line";
 import { debtChoices, payingChoices, sourceChoices } from "@/components/choices";
 import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { RecurrenceForm } from "@/components/recurrence-form";
@@ -13,7 +15,7 @@ import { formatMoney, formatPercent } from "@/domain/money";
 import { ACCOUNT_TYPES, balanceHistory, isDebt, listAccounts } from "@/server/services/accounts";
 import { listMovements } from "@/server/services/movements";
 import { hasEnded, listRecurrences } from "@/server/services/recurrences";
-import { getFormOptions, requireCtx } from "@/server/session";
+import { getCards, getFormOptions, requireCtx } from "@/server/session";
 export const metadata = { title: "Cuenta" };
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params, ctx = await requireCtx(), all = await listAccounts(ctx, true), a = all.find((x) => x.id === id), active = all.filter((x) => !x.archived);
@@ -22,13 +24,23 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const sign = isDebt(a.type) ? -1 : 1;
   const [history, items, options, scheduled] = await Promise.all([balanceHistory(ctx, id), listMovements(ctx, { accountId: id }, 30), getFormOptions(), listRecurrences(ctx)]);
   const payments = scheduled.filter((r) => r.toAccountId === id && r.active && !hasEnded(r));
+  const card = (await getCards()).find((c) => c.id === id), incomplete = card && (!a.creditLimit || !a.cutDay || !a.dueDay);
+  const late = card?.pending && !card.pending.overdue && payments[0] && payments[0].nextDate > card.pending.due;
   return (
     <><Link className="back" href="/cuentas">Volver a Cuentas</Link>
       <div className="title"><div><h1>{a.name}</h1><p>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}</p></div><div className="inline">
-        <Modal trigger="Actualizar saldo" title={`Saldo de ${a.name}`}><CaptureForm kind="saldo" options={[{ id, name: a.name, cents: sign * a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>
-        <Modal trigger="Editar" title="Editar cuenta" className="button quiet"><ActionForm action={renameAccountAction} submit="Guardar cambios"><input type="hidden" name="id" value={id} /><label>Nombre<input name="name" required maxLength={60} defaultValue={a.name} /></label><label>Institución<input name="institution" maxLength={60} defaultValue={a.institution} /></label><RateField type={a.type} value={a.annualRate} />{isDebt(a.type) && <PayFromField sources={payingChoices(active)} value={a.payFromId} />}</ActionForm></Modal>
+        {a.type === "tarjeta" && a.currency === "MXN" && !a.archived && <Modal trigger="Agregar gasto" title={`Gasto con ${a.name}`}><MovementForm options={options} type="gasto" account={id} /></Modal>}
+        <Modal trigger="Actualizar saldo" title={`Saldo de ${a.name}`} className={a.type === "tarjeta" ? "button quiet" : "button"}><CaptureForm kind="saldo" options={[{ id, name: a.name, cents: sign * a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>
+        <Modal trigger="Editar" title="Editar cuenta" className="button quiet"><ActionForm action={renameAccountAction} submit="Guardar cambios"><input type="hidden" name="id" value={id} /><label>Nombre<input name="name" required maxLength={60} defaultValue={a.name} /></label><label>Institución<input name="institution" maxLength={60} defaultValue={a.institution} /></label><RateField type={a.type} value={a.annualRate} />{a.type === "tarjeta" && <CardFields limit={a.creditLimit} cutDay={a.cutDay} dueDay={a.dueDay} />}{isDebt(a.type) && <PayFromField sources={payingChoices(active)} value={a.payFromId} />}</ActionForm></Modal>
         <ActionButton className="button quiet" action={archiveAccountAction} fields={{ id, archived: String(!a.archived) }}>{a.archived ? "Reactivar" : "Archivar"}</ActionButton></div></div>
       <p className="figure num">{isDebt(a.type) ? "Debes " : ""}{formatMoney(sign * a.value, a.currency)}</p><AsOf date={a.asOf} stale={a.stale} />
+      {card && <section className="tile"><h2>Tu tarjeta</h2><CreditMeter card={card} />
+        {cardDue(card) && <p className={card.pending?.overdue ? "hot" : undefined}><strong>{cardDue(card)}</strong></p>}
+        {card.pending && card.pending.amount === null && <p className="hint">Revisa el monto en tu estado de cuenta: la app aún no tenía esta tarjeta en su último corte. Desde el próximo lo calcula sola.</p>}
+        {card.nextCut && <dl className="facts"><div><dt>Próximo corte</dt><dd>{formatDate(card.nextCut)}</dd></div>{card.nextDue && <div><dt>Próxima fecha límite de pago</dt><dd>{formatDate(card.nextDue)}</dd></div>}{card.buyDue && <div><dt>Si compras hoy, pagas hasta el</dt><dd>{formatDate(card.buyDue)}</dd></div>}</dl>}
+        {late && <p className="note warn">Tu pago programado es el {formatDate(payments[0]!.nextDate)}, después de la fecha límite.</p>}
+        {card.pending?.amount ? <small>Es lo que debías en tu último corte menos lo que has pagado. No separa meses sin intereses ni el pago mínimo.</small> : null}
+        {incomplete && <p className="muted">Completa su límite, día de corte y día límite de pago en Editar.</p>}</section>}
       {isDebt(a.type) && a.annualRate === null && <p className="muted">Agrega su tasa de interés en Editar para estimar cuánto te cuesta al mes.</p>}
       {a.annualRate === 0 && <p>Sin intereses.</p>}
       {!isDebt(a.type) && a.annualRate !== null && <section className="tile lilac"><h2>{formatPercent(a.annualRate, 2)} de rendimiento anual</h2><p>{a.monthlyInterest > 0 ? <>Con tu saldo de hoy genera unos <strong className="num">{formatMoney(a.monthlyInterest, a.currency)}</strong> al mes, y lo puedes usar cuando quieras.</> : "Sin saldo no genera intereses."}</p><small>Es un estimado, antes de impuestos, y no se suma solo: cuando te depositen los intereses, agrégalos como ingreso o actualiza el saldo.</small></section>}

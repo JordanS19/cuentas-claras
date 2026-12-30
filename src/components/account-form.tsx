@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { createAccountAction } from "@/app/actions";
+import { centsToInput } from "@/domain/money";
 import { ActionForm } from "./ui";
 
 export function RateField({ type, value }: { type: string; value?: number | null }) {
@@ -12,6 +13,12 @@ export function RateField({ type, value }: { type: string; value?: number | null
 export function PayFromField({ sources, value }: { sources: { id: string; name: string }[]; value?: string | null }) {
   if (!sources.length) return <p className="hint">Cuando agregues una cuenta de débito, aquí podrás elegir de dónde sale el dinero para pagarla.</p>;
   return <label>¿Con qué cuenta la pagas?<select name="payFromId" defaultValue={value ?? ""}><option value="">Sin elegir</option>{sources.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select><small>De ahí saldrá el dinero al anotar o programar un pago. No agregues la deuda también en esa cuenta.</small></label>;
+}
+/** Límite y fechas de una tarjeta. */
+export function CardFields({ limit, cutDay, dueDay }: { limit?: number | null; cutDay?: number | null; dueDay?: number | null }) {
+  return <><label>Límite de crédito (opcional)<input name="creditLimit" inputMode="decimal" placeholder="30000" defaultValue={limit ? centsToInput(limit) : ""} /></label>
+    <div className="pair"><label>Día de corte<input name="cutDay" type="number" min={1} max={31} placeholder="12" defaultValue={cutDay ?? ""} /></label><label>Día límite de pago<input name="dueDay" type="number" min={1} max={31} placeholder="2" defaultValue={dueDay ?? ""} /></label></div>
+    <small>Son días del mes y vienen en tu estado de cuenta. Con los dos calculamos cuánto pagar y para cuándo.</small></>;
 }
 export function AccountForm({ type: initial = "debito", sources = [] }: { type?: string; sources?: { id: string; name: string }[] }) {
   const [type, setType] = useState(initial);
@@ -25,6 +32,7 @@ export function AccountForm({ type: initial = "debito", sources = [] }: { type?:
       <div className="pair"><label>{debt ? "Cuánto debes hoy" : type === "inversion" ? "Efectivo sin invertir" : "Saldo de hoy"}<input name="balance" inputMode="decimal" placeholder="0.00" /></label>
         <label>Moneda<select name="currency"><option>MXN</option><option>USD</option><option>EUR</option></select></label></div>
       <RateField key={debt ? "d" : "r"} type={type} />
+      {type === "tarjeta" && <CardFields />}
       {debt && <PayFromField sources={sources} />}
       {type === "inversion" && <p className="hint">Después agregas tus posiciones (fondos, acciones, CETES) con su costo y valor. Si puedes usar el dinero cuando quieras, mejor elige Débito y pon su rendimiento.</p>}
     </ActionForm>

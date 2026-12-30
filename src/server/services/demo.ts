@@ -30,7 +30,7 @@ export async function loadDemo(ctx: Ctx) {
     const cat = new Map((await listCategories(c)).map((x) => [x.name, x.id]));
     const debito = await createAccount(c, { name: "Nómina", institution: "Inbursa", type: "debito", currency: "MXN", balance: 28_450_00 });
     await createAccount(c, { name: "Cartera", institution: "", type: "efectivo", currency: "MXN", balance: 1_200_00 });
-    const tarjeta = await createAccount(c, { name: "Tarjeta Nu", institution: "Nu", type: "tarjeta", currency: "MXN", balance: 6_320_00, annualRate: 65, payFromId: debito });
+    const tarjeta = await createAccount(c, { name: "Tarjeta Nu", institution: "Nu", type: "tarjeta", currency: "MXN", balance: 6_320_00, annualRate: 65, payFromId: debito, card: { limit: 30_000_00, cutDay: 12, dueDay: 2 } });
     const gbm = await createAccount(c, { name: "Portafolio", institution: "GBM", type: "inversion", currency: "MXN", balance: 15_000_00 });
     await createAccount(c, { name: "Dólares", institution: "GBM", type: "inversion", currency: "USD", balance: 500_00 });
     await setRate(c, "USD", 18);

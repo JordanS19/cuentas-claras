@@ -29,6 +29,8 @@ export interface Account {
   monthlyInterest: number;
   /** Cuenta de donde normalmente sale el dinero para pagar esta deuda. */
   payFromId: string | null; payFrom: string | null;
+  /** Solo tarjetas de crédito. */
+  creditLimit: number | null; cutDay: number | null; dueDay: number | null;
 }
 
 export interface Rate { currency: Currency; rate: number; as_of: ISODate; stale: boolean }
@@ -55,7 +57,7 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
          from positions p join position_values v on v.position_id = p.id
         where p.user_id=$1 and (p.closed_on is null or p.closed_on > $2) and v.as_of <= $2 order by p.id, v.as_of desc, v.created_at desc
      ), pos as (select account_id, sum(value_cents)::bigint total, min(as_of) as_of from vals group by 1)
-     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived, a.annual_rate as "annualRate", a.pay_from_account_id as "payFromId", pf.name as "payFrom",
+     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived, a.annual_rate as "annualRate", a.pay_from_account_id as "payFromId", pf.name as "payFrom", a.credit_limit_cents as "creditLimit", a.cut_day as "cutDay", a.due_day as "dueDay",
             (s.balance_cents + coalesce((
               select sum(f.delta) from account_flows f
                where f.user_id=$1 and f.account_id=a.id and f.date <= $2
@@ -81,7 +83,13 @@ export async function getAccount(ctx: Ctx, id: string): Promise<Account> {
   return found;
 }
 
-export interface AccountInput { name: string; institution: string; annualRate?: number | null; payFromId?: string | null }
+export interface AccountInput { name: string; institution: string; annualRate?: number | null; payFromId?: string | null; card?: CardInput | null }
+export interface CardInput { limit: number | null; cutDay: number | null; dueDay: number | null }
+function cardValues(type: AccountType, card?: CardInput | null) {
+  if (type !== "tarjeta" || !card) return [null, null, null];
+  for (const d of [card.cutDay, card.dueDay]) if (d !== null && !(Number.isInteger(d) && d >= 1 && d <= 31)) throw new UserError("El día de corte y el de pago van del 1 al 31.");
+  return [card.limit, card.cutDay, card.dueDay];
+}
 function clean(i: AccountInput) {
   const name = i.name.trim();
   if (!name || name.length > 60) throw new UserError("El nombre debe tener entre 1 y 60 caracteres.");
@@ -102,8 +110,8 @@ export async function createAccount(ctx: Ctx, input: AccountInput & { type: Acco
   if (payFrom) await payingAccount(ctx, payFrom);
   return inTx(ctx, async ({ db, userId, today }) => {
     const [a] = await db.query<{ id: string }>(
-      "insert into accounts (user_id, name, institution, type, currency, annual_rate, pay_from_account_id) values ($1,$2,$3,$4,$5,$6,$7) returning id",
-      [userId, name, institution, input.type, input.currency, rateFor(input.type, input.annualRate), payFrom]);
+      "insert into accounts (user_id, name, institution, type, currency, annual_rate, pay_from_account_id, credit_limit_cents, cut_day, due_day) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id",
+      [userId, name, institution, input.type, input.currency, rateFor(input.type, input.annualRate), payFrom, ...cardValues(input.type, input.card)]);
     await db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
       [userId, a!.id, isDebt(input.type) ? -input.balance : input.balance, today]);
     return a!.id;
@@ -113,7 +121,7 @@ export async function renameAccount(ctx: Ctx, id: string, input: AccountInput) {
   const { db, userId } = ctx, { name, institution } = clean(input), { type } = await getAccount(ctx, id);
   const payFrom = isDebt(type) ? input.payFromId || null : null;
   if (payFrom) await payingAccount(ctx, payFrom);
-  await db.query("update accounts set name=$3, institution=$4, annual_rate=$5, pay_from_account_id=$6 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate), payFrom]);
+  await db.query("update accounts set name=$3, institution=$4, annual_rate=$5, pay_from_account_id=$6, credit_limit_cents=$7, cut_day=$8, due_day=$9 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate), payFrom, ...cardValues(type, input.card)]);
 }
 export async function captureBalance(ctx: Ctx, id: string, balance: number) {
   const a = await getAccount(ctx, id);

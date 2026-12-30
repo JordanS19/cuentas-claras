@@ -1,9 +1,11 @@
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { lastBefore, nextAfter, nextOn } from "@/domain/cards";
 import type { Ctx } from "@/server/context";
 import { type Db, openDb } from "@/server/db";
 import * as acc from "@/server/services/accounts";
 import * as auth from "@/server/services/auth";
 import * as bud from "@/server/services/budgets";
+import { cardStatuses } from "@/server/services/cards";
 import * as cats from "@/server/services/categories";
 import { loadDemo } from "@/server/services/demo";
 import { forecast, lowestPoint } from "@/server/services/forecast";
@@ -218,6 +220,34 @@ describe("hacia adelante y hacia atrás", () => {
     await bud.setBudget(ctx, await cat("Ropa"), 1_000);
     for (const n of ["Ropa", "Vivienda"]) await mov.createMovement(ctx, { type: "gasto", amount: 500, date: TODAY, categoryId: await cat(n) });
     expect((await bud.spendingWithoutBudget(ctx, TODAY)).map((x) => x.name)).toEqual(["Vivienda"]);
+  });
+});
+
+describe("tarjetas", () => {
+  const card = (balance: number, c = ctx, o: object = {}) => acc.createAccount(c, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance, card: { limit: 3_000_000, cutDay: 12, dueDay: 2, ...o } });
+  const status = async (today: string) => { const c = { ...ctx, today }; return (await cardStatuses(c, await acc.listAccounts(c)))[0]!; };
+  it("calcula lo del corte, lo descuenta al pagar y avisa si venció", async () => {
+    const early = { ...ctx, today: "2026-12-01" }, n = await debit(5_000_000, early), t = await card(500_000, early), g = await cat("Ropa");
+    await mov.createMovement(ctx, { type: "gasto", amount: 100_000, date: "2026-12-12", categoryId: g, accountId: t });
+    await mov.createMovement(ctx, { type: "gasto", amount: 70_000, date: "2026-12-20", categoryId: g, accountId: t });
+    expect(await status("2026-12-29")).toMatchObject({ owed: 670_000, available: 2_330_000, nextCut: "2027-01-12", nextDue: "2027-01-02", buyDue: "2027-02-02", pending: { due: "2027-01-02", amount: 600_000, overdue: false } });
+    expect((await status("2027-01-05")).pending).toEqual({ due: "2027-01-02", amount: 600_000, overdue: true });
+    await mov.createMovement(ctx, { type: "traspaso", amount: 400_000, date: "2026-12-29", accountId: n, toAccountId: t });
+    expect((await status("2026-12-29")).pending!.amount).toBe(200_000);
+    await mov.createMovement(ctx, { type: "traspaso", amount: 200_000, date: "2026-12-30", accountId: n, toAccountId: t });
+    expect(await status("2026-12-30")).toMatchObject({ pending: null, owed: 70_000, nextDue: "2027-02-02" });
+  });
+  it("recién agregada no inventa el monto del corte; sin fechas ni límite tampoco falla", async () => {
+    const t = await card(500_000);
+    expect((await status(TODAY)).pending).toEqual({ due: "2027-01-02", amount: null, overdue: false });
+    await acc.renameAccount(ctx, t, { name: "TC", institution: "" });
+    expect(await status(TODAY)).toMatchObject({ limit: null, available: null, nextCut: null, pending: null });
+    await expect(card(0, ctx, { cutDay: 32 })).rejects.toThrow(/1 al 31/);
+    const d = await acc.createAccount(ctx, { name: "D", institution: "", type: "debito", currency: "MXN", balance: 0, card: { limit: 5, cutDay: 1, dueDay: 2 } });
+    expect((await acc.getAccount(ctx, d)).creditLimit).toBeNull();
+  });
+  it("respeta meses cortos y el día del corte", () => {
+    expect([nextOn(31, "2027-02-10"), lastBefore(12, "2027-01-12"), nextOn(12, "2027-01-12"), nextAfter(2, "2027-01-02"), lastBefore(31, "2027-03-01")]).toEqual(["2027-02-28", "2026-12-12", "2027-01-12", "2027-02-02", "2027-02-28"]);
   });
 });
 

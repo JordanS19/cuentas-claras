@@ -1,19 +1,31 @@
-import { addDays, addMonths, monthStart, nextOccurrence } from "@/domain/dates";
-import { UserError } from "@/domain/money";
+import { randomBytes } from "node:crypto";
+import { addDays, addMonths, monthStart, nextOccurrence, todayIn } from "@/domain/dates";
 import { type Ctx, inTx } from "../context";
+import type { Db } from "../db";
 import { createAccount, listAccounts, setRate } from "./accounts";
+import { register } from "./auth";
 import { setBudget } from "./budgets";
-import { listCategories } from "./categories";
+import { DEFAULT_CATEGORIES, listCategories } from "./categories";
 import { createGoal } from "./goals";
 import { addEvent, addPosition } from "./investments";
 import { createMovement } from "./movements";
 import { createRecurrence } from "./recurrences";
+import { replaceData } from "./snapshot";
 
-/** Datos ficticios para probar la app. Solo en cuentas vacías. */
+/** Usuario de prueba con contraseña al azar: solo se entra con el botón de datos de prueba. */
+export async function openDemo(db: Db, email: string, zone: string): Promise<string> {
+  await db.query("delete from users where email=$1", [email]);
+  const userId = await register(db, email, randomBytes(24).toString("hex"), zone);
+  const [u] = await db.query<{ zone: string }>("select time_zone as zone from users where id=$1", [userId]);
+  await loadDemo({ db, userId, today: todayIn(u!.zone) });
+  return userId;
+}
+
+/** Reemplaza lo que haya por datos ficticios. Quien llama guarda antes una copia. */
 export async function loadDemo(ctx: Ctx) {
-  const [any] = await ctx.db.query("select 1 from accounts where user_id=$1 union all select 1 from movements where user_id=$1 limit 1", [ctx.userId]);
-  if (any) throw new UserError("Los datos de ejemplo solo se cargan en una cuenta vacía.");
   await inTx(ctx, async (c) => {
+    await replaceData(c.db, c.userId, { formato: "cuentas-claras", version: 1, guardado: "", cuenta: { correo: "", zona: "" }, datos: {} });
+    for (const x of DEFAULT_CATEGORIES) await c.db.query("insert into categories (user_id, name, type, color) values ($1,$2,$3,$4)", [c.userId, x.name, x.type, x.color]);
     const { today } = c;
     const cat = new Map((await listCategories(c)).map((x) => [x.name, x.id]));
     const debito = await createAccount(c, { name: "Nómina", institution: "Inbursa", type: "debito", currency: "MXN", balance: 28_450_00 });

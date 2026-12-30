@@ -1,6 +1,8 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { PGlite, types, type Transaction } from "@electric-sql/pglite";
+import { lockInstance } from "./instance-lock";
+import { LOCAL, dataDir, hasSessionFiles, syncSessionFiles } from "./session-files";
 
 /** Contrato mínimo de base de datos. Para RDS basta otra implementación sobre `pg`. */
 export interface Db {
@@ -47,10 +49,32 @@ export async function openDb(dataDir?: string): Promise<Db> {
   return wrap(pg);
 }
 
+/** Abre la base local; si está dañada la aparta (sin borrarla) y la rehace con los archivos de sesión. */
+export async function openLocal(dir = dataDir()): Promise<Db> {
+  const release = await lockInstance(dir);
+  try {
+    let db: Db;
+    try {
+      db = await openDb(dir);
+    } catch (e) {
+      if (!LOCAL || !(await hasSessionFiles())) throw e;
+      const aside = `${dir}-danada-${Date.now()}`;
+      console.error(`[Cuentas Claras] La base no abrió. Se guardó en ${aside} y se recuperan tus datos desde los archivos de sesión.`, e);
+      await fs.rename(dir, aside);
+      db = await openDb(dir);
+    }
+    await syncSessionFiles(db);
+    return db;
+  } catch (e) {
+    release();
+    throw e;
+  }
+}
+
 // Una sola instancia por proceso, también tras la recarga en caliente de Next.
 const store = globalThis as unknown as { __db?: Promise<Db> };
 export function getDb(): Promise<Db> {
-  store.__db ??= openDb(process.env.DATA_DIR ?? path.join(process.cwd(), ".data", "pglite")).catch((e) => {
+  store.__db ??= openLocal().catch((e) => {
     store.__db = undefined;
     throw e;
   });

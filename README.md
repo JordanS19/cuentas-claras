@@ -11,7 +11,7 @@ npm install
 npm run dev
 ```
 
-Abre http://localhost:3000, crea una cuenta y agrega tu dinero actual, o elige **Cargar datos de ejemplo**.
+Abre http://localhost:3000, crea una cuenta y agrega tu dinero actual, o elige **Probar con datos ficticios** en la pantalla de acceso.
 
 | Comando | Qué hace |
 |---|---|
@@ -20,9 +20,30 @@ Abre http://localhost:3000, crea una cuenta y agrega tu dinero actual, o elige *
 | `npm run typecheck` | Revisa los tipos |
 | `npm run build` y `npm start` | Compila y corre la versión de producción |
 
-- **Tus datos** están en `.data/`. Para respaldarlos, detén la app y copia la carpeta. Para empezar de cero, bórrala. No está cifrada.
-- **Corre una sola instancia a la vez**: dos procesos sobre la misma carpeta pueden dañar la base.
+- **Corre una sola instancia a la vez**. Si ya está abierta en otra terminal, la segunda se niega a abrir la base, para no dañarla.
 - **Olvidé mi contraseña**: el enlace aparece en la terminal, porque aún no hay servicio de correo. Si usas otro puerto, define `APP_URL`.
+
+## Dónde viven tus datos
+
+Todo está en `.data/`, que Git ignora: nunca se sube a GitHub.
+
+| Ruta | Qué es |
+|---|---|
+| `.data/pglite/` | La base que usa la app |
+| `.data/sesiones/<correo>.json` | Tu sesión completa; se reescribe con cada cambio |
+| `.data/sesiones/historial/` | Una copia por día (30) y otra antes de cada carga o importación (20) |
+
+- Al cerrar y volver a abrir la app, todo sigue ahí. Si la base falta o está dañada, se rehace sola desde `sesiones/`; la dañada se aparta como `pglite-danada-…`, no se borra.
+- Si la base está bien, manda la base: editar el `.json` a mano no cambia la app. Para usar un archivo, cárgalo desde **Ajustes** o desde **Abrir un archivo de sesión** en la pantalla de acceso.
+- **Descargar sesión** da el mismo archivo sin la contraseña. El de `.data/sesiones/` sí incluye su hash, para poder recuperar tu acceso; no lo compartas. Ninguno está cifrado.
+- Todo esto vive en el mismo disco. Para cubrirte si falla la computadora, guarda de vez en cuando una sesión descargada en otro lugar.
+- Para empezar de cero, borra `.data/` completa.
+
+### Importar movimientos
+
+Acepta el CSV que exporta la app y otros con encabezados `Fecha` y `Monto`, o `Cargo` y `Abono`. También lee `Tipo`, `Categoría`, `Cuenta`, `Desde`, `Hacia`, `Descripción`, `Comercio` y `Moneda`. Antes de guardar muestra qué entra, qué ya estaba y qué renglones no se pueden leer. No importa archivos `.xlsx`: guárdalos como CSV.
+
+Un movimiento con fecha anterior al último saldo capturado de su cuenta no cambia ese saldo.
 
 ## Actualizarla
 
@@ -87,4 +108,4 @@ El subsidio 2027 (17.82% en enero, 17.13% desde febrero, tope de $12,699.39) ya 
 
 ## Antes de publicarla en internet
 
-HTTPS con `COOKIE_SECURE=true`, límite de intentos de acceso, correo para recuperar contraseña, cifrado en reposo, aviso de privacidad y consentimiento, y una revisión de seguridad.
+`MODO_LOCAL=false` (sin archivos de sesión en disco ni sesión de prueba), HTTPS con `COOKIE_SECURE=true`, límite de intentos de acceso, correo para recuperar contraseña, cifrado en reposo, aviso de privacidad y consentimiento, y una revisión de seguridad.

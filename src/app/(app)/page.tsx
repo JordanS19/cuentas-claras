@@ -24,7 +24,8 @@ export default async function Home() {
   if (!accounts.length && !recent.length) return (
     <section className="tile welcome"><h1>Empieza con el dinero que tienes hoy</h1>
       <p>Agrega tu primera cuenta con su saldo actual: débito, efectivo, una tarjeta o una inversión. Desde ahí, cada gasto e ingreso la mantiene al día.</p>
-      <div className="inline"><Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal><ActionButton className="button quiet" action={demoAction} fields={{}}>Cargar datos de ejemplo</ActionButton></div></section>
+      <div className="inline"><Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal><ActionButton className="button quiet" action={demoAction} fields={{}}>Cargar datos de ejemplo</ActionButton></div>
+      <p>¿Ya tienes un archivo de sesión o un CSV? <Link href="/ajustes">Cárgalo desde Ajustes</Link>.</p></section>
   );
   const first = history[0], change = first && history.length > 1 ? worth.total - first.total : 0;
   const debts = accounts.filter((a) => ["tarjeta", "prestamo"].includes(a.type) && a.value < 0), sources = sourceChoices(accounts);

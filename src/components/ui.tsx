@@ -38,7 +38,7 @@ export function Toaster() {
 }
 
 /** Formulario que conserva lo escrito si hay error y cierra su diálogo si todo sale bien. */
-export function ActionForm({ action, children, submit = "Guardar", className = "form", danger = false }: { action: Action; children?: ReactNode; submit?: string; className?: string; danger?: boolean }) {
+export function ActionForm({ action, children, submit = "Guardar", className = "form", danger = false, quiet = false, busy = "Guardando…", blocked = false }: { action: Action; children?: ReactNode; submit?: string; className?: string; danger?: boolean; quiet?: boolean; busy?: string; blocked?: boolean }) {
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   return (
@@ -55,7 +55,7 @@ export function ActionForm({ action, children, submit = "Guardar", className = "
     }}>
       {children}
       {error && <p className="form-error" role="alert">{error}</p>}
-      <button className={danger ? "button danger" : "button"} disabled={pending}>{pending ? "Guardando…" : submit}</button>
+      <button className={danger ? "button danger" : quiet ? "button quiet" : "button"} disabled={pending || blocked}>{pending ? busy : submit}</button>
     </form>
   );
 }

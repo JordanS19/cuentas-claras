@@ -2,6 +2,7 @@ import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { UserError } from "@/domain/money";
 import type { Db } from "../db";
 import { DEFAULT_CATEGORIES } from "./categories";
+import { type SessionFile, replaceData } from "./snapshot";
 
 const SESSION_DAYS = 30;
 const hashToken = (t: string) => createHash("sha256").update(t).digest("hex");
@@ -41,6 +42,15 @@ export async function register(db: Db, rawEmail: string, password: string, zone:
       await t.query("insert into categories (user_id, name, type, color) values ($1,$2,$3,$4)", [user.id, c.name, c.type, c.color]);
     }
     return user.id;
+  });
+}
+
+/** Crea la cuenta y le carga un archivo de sesión. La contraseña se elige aquí: el archivo no la trae. */
+export async function registerFromFile(db: Db, email: string, password: string, zone: string, file: SessionFile): Promise<string> {
+  return db.tx(async (t) => {
+    const id = await register(t, email, password, zone);
+    await replaceData(t, id, file);
+    return id;
   });
 }
 

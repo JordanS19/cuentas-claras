@@ -14,12 +14,15 @@ import * as accounts from "@/server/services/accounts";
 import * as auth from "@/server/services/auth";
 import * as budgets from "@/server/services/budgets";
 import * as categories from "@/server/services/categories";
-import { loadDemo } from "@/server/services/demo";
+import { loadDemo, openDemo } from "@/server/services/demo";
+import { type ImportSummary, decodeText, importMovements, previewImport } from "@/server/services/import";
+import { type SessionFile, parseSessionFile, replaceData } from "@/server/services/snapshot";
+import * as files from "@/server/session-files";
 import * as goals from "@/server/services/goals";
 import * as investments from "@/server/services/investments";
 import * as movements from "@/server/services/movements";
 import * as recurrences from "@/server/services/recurrences";
-import { closeSession, openSession, requireCtx } from "@/server/session";
+import { closeSession, currentUser, openSession, requireCtx } from "@/server/session";
 import type { Result } from "./result";
 
 const text = (f: FormData, k: string) => { const v = f.get(k); return typeof v === "string" ? v : ""; };
@@ -31,6 +34,15 @@ function pick<T extends string>(f: FormData, k: string, options: readonly T[]): 
   if (!options.includes(v)) throw new UserError("Selecciona una opción válida.");
   return v;
 }
+
+const MAX_FILE = 45 * 1024 * 1024;
+async function upload(f: FormData, k: string): Promise<Uint8Array> {
+  const file = f.get(k);
+  if (!(file instanceof File) || !file.size) throw new UserError("Elige un archivo.");
+  if (file.size > MAX_FILE) throw new UserError("El archivo pesa más de 45 MB.");
+  return new Uint8Array(await file.arrayBuffer());
+}
+const sessionUpload = async (f: FormData) => parseSessionFile(decodeText(await upload(f, "file")));
 
 async function guard(fn: () => Promise<Extract<Result, { ok: true }>>): Promise<Result> {
   try {
@@ -44,20 +56,22 @@ async function guard(fn: () => Promise<Extract<Result, { ok: true }>>): Promise<
 }
 async function run(fn: (ctx: Ctx) => Promise<string | { message: string; undoId?: string }>): Promise<Result> {
   return guard(async () => {
-    const out = await fn(await requireCtx());
+    const ctx = await requireCtx(), out = await fn(ctx);
+    await files.saveSession(ctx.db, ctx.userId); // Cada cambio queda también en el archivo de la sesión.
     revalidatePath("/", "layout");
     return typeof out === "string" ? { ok: true, message: out } : { ok: true, ...out };
   });
 }
 
 /* ---------- Acceso ---------- */
+async function enter(userId: string) { await files.saveSession(await getDb(), userId); await openSession(userId); }
 export async function registerAction(f: FormData): Promise<Result> {
-  const r = await guard(async () => { await openSession(await auth.register(await getDb(), text(f, "email"), text(f, "password"), text(f, "timeZone"))); return { ok: true }; });
+  const r = await guard(async () => { await enter(await auth.register(await getDb(), text(f, "email"), text(f, "password"), text(f, "timeZone"))); return { ok: true }; });
   if (r.ok) redirect("/");
   return r;
 }
 export async function loginAction(f: FormData): Promise<Result> {
-  const r = await guard(async () => { await openSession(await auth.login(await getDb(), text(f, "email"), text(f, "password"))); return { ok: true }; });
+  const r = await guard(async () => { await enter(await auth.login(await getDb(), text(f, "email"), text(f, "password"))); return { ok: true }; });
   if (r.ok) redirect("/");
   return r;
 }
@@ -71,16 +85,54 @@ export async function requestResetAction(f: FormData): Promise<Result> {
   });
 }
 export async function resetAction(f: FormData): Promise<Result> {
-  const r = await guard(async () => { await openSession(await auth.finishReset(await getDb(), text(f, "token"), text(f, "password"))); return { ok: true }; });
+  const r = await guard(async () => { await enter(await auth.finishReset(await getDb(), text(f, "token"), text(f, "password"))); return { ok: true }; });
   if (r.ok) redirect("/");
   return r;
 }
 export async function deleteUserAction(f: FormData): Promise<Result> {
-  const r = await guard(async () => { const c = await requireCtx(); await auth.deleteUser(c.db, c.userId, text(f, "password")); await closeSession(); return { ok: true }; });
+  const r = await guard(async () => { const c = await requireCtx(), user = await currentUser(); await auth.deleteUser(c.db, c.userId, text(f, "password")); await files.removeSession(user!.email); await closeSession(); return { ok: true }; });
   if (r.ok) redirect("/registro");
   return r;
 }
-export async function demoAction(): Promise<Result> { return run(async (c) => { await loadDemo(c); return "Datos de ejemplo cargados"; }); }
+/** Abre un archivo de sesión sin tener cuenta aquí: crea una con sus datos. */
+export async function openFileAction(f: FormData): Promise<Result> {
+  const r = await guard(async () => {
+    const file = await sessionUpload(f);
+    await enter(await auth.registerFromFile(await getDb(), text(f, "email") || file.cuenta.correo, text(f, "password"), text(f, "timeZone") || file.cuenta.zona, file));
+    return { ok: true };
+  });
+  if (r.ok) redirect("/");
+  return r;
+}
+/** Sesión aparte con datos ficticios; cada vez empieza de cero y no toca ninguna otra. */
+export async function openDemoAction(f: FormData): Promise<Result> {
+  const r = await guard(async () => {
+    if (!files.LOCAL) throw new UserError("Los datos de prueba solo están disponibles en tu computadora.");
+    await openSession(await openDemo(await getDb(), files.DEMO_EMAIL, text(f, "timeZone")));
+    return { ok: true };
+  });
+  if (r.ok) redirect("/");
+  return r;
+}
+
+/* ---------- Tus datos ---------- */
+const replaceWith = async (c: Ctx, file: SessionFile) => { await files.safetyCopy(c.db, c.userId, "cargar"); await replaceData(c.db, c.userId, file); };
+export async function demoAction(): Promise<Result> { return run(async (c) => { await files.safetyCopy(c.db, c.userId, "ejemplo"); await loadDemo(c); return "Datos de ejemplo cargados"; }); }
+export async function loadFileAction(f: FormData): Promise<Result> { return run(async (c) => { await replaceWith(c, await sessionUpload(f)); return "Sesión cargada"; }); }
+export async function restoreCopyAction(f: FormData): Promise<Result> { return run(async (c) => { const user = await currentUser(); await replaceWith(c, await files.readCopy(user!.email, text(f, "name"))); return "Copia recuperada"; }); }
+export async function previewImportAction(f: FormData): Promise<{ ok: true; summary: ImportSummary } | { ok: false; error: string }> {
+  let summary: ImportSummary | undefined;
+  const r = await guard(async () => { summary = await previewImport(await requireCtx(), decodeText(await upload(f, "file")), optional(f, "accountId")); return { ok: true }; });
+  return r.ok ? { ok: true, summary: summary! } : r;
+}
+export async function importAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const csv = decodeText(await upload(f, "file")), account = optional(f, "accountId");
+    await files.safetyCopy(c.db, c.userId, "importar");
+    const { add } = await importMovements(c, csv, account);
+    return add === 1 ? "1 movimiento importado" : `${add.toLocaleString("en-US")} movimientos importados`;
+  });
+}
 
 /* ---------- Movimientos ---------- */
 function movementInput(f: FormData): movements.MovementInput {

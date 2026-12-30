@@ -10,6 +10,7 @@ import { createSession, destroySession, sessionUser } from "./services/auth";
 import { listCategories } from "./services/categories";
 import { listGoals } from "./services/goals";
 import { processDue } from "./services/recurrences";
+import { saveSession } from "./session-files";
 
 const COOKIE = "sesion";
 
@@ -35,7 +36,7 @@ export const requireCtx = cache(async (): Promise<Ctx> => {
   const user = await currentUser();
   if (!user) redirect("/entrar");
   const ctx = { db: await getDb(), userId: user.id, today: todayIn(user.time_zone) };
-  await processDue(ctx);
+  if (await processDue(ctx)) await saveSession(ctx.db, ctx.userId);
   return ctx;
 });
 

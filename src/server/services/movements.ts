@@ -143,8 +143,8 @@ const csvCell = (v: string | number | null) => {
 };
 export async function exportCsv(ctx: Ctx, filter: MovementFilter = {}): Promise<string> {
   const rows = await listMovements(ctx, filter, 1_000_000);
-  const head = ["Fecha", "Tipo", "Monto", "Moneda", "Categoría", "Desde", "Hacia", "Descripción", "Comercio", "Método de pago", "Origen"];
+  const head = ["Fecha", "Tipo", "Monto", "Moneda", "Categoría", "Desde", "Hacia", "Descripción", "Comercio", "Método de pago", "Origen", "Monto recibido"];
   const lines = rows.map((m) => [m.date, m.type, Number((m.amount / 100).toFixed(2)), m.currency ?? m.toCurrency ?? "MXN", m.category,
-    m.type === "ingreso" ? "" : (m.account ?? m.fromGoal), m.type === "ingreso" ? m.account : (m.toAccount ?? m.goal), m.description, m.merchant, m.paymentMethod, m.origin].map(csvCell).join(","));
+    m.type === "ingreso" ? "" : (m.account ?? m.fromGoal), m.type === "ingreso" ? m.account : (m.toAccount ?? m.goal), m.description, m.merchant, m.paymentMethod, m.origin, m.received === null ? "" : Number((m.received / 100).toFixed(2))].map(csvCell).join(","));
   return `\uFEFF${[head.join(","), ...lines].join("\r\n")}\r\n`;
 }

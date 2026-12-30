@@ -2,7 +2,7 @@ import { type ISODate, addDays, nextOccurrence } from "@/domain/dates";
 import type { Ctx } from "../context";
 import { type Account, listAccounts } from "./accounts";
 import { type Movement, listMovements } from "./movements";
-import { listOverrides, listRecurrences, overrideKey, overrideMap } from "./recurrences";
+import { listOverrides, listRecurrences, overrideKey, overrideMap, recurrenceName } from "./recurrences";
 
 export interface ForecastItem {
   date: ISODate; title: string;
@@ -51,7 +51,7 @@ export async function forecast(ctx: Ctx, until: ISODate, accounts?: Account[]): 
       after = nextOccurrence(d, r.frequency, r.anchorDay);
       if (d <= ctx.today) continue;
       const change = overrides.get(overrideKey(r.id, d)), cents = change?.amount ?? r.amount, amount = r.type === "ingreso" ? cents : -cents;
-      const title = `${r.description || r.category}${r.endDate && after > r.endDate ? " (última vez)" : ""}`;
+      const title = `${recurrenceName(r)}${r.endDate && after > r.endDate ? " (última vez)" : ""}`;
       const item = { date: d, title, amount, effect: counts(r.accountId) ? amount : 0, account: r.account, occurrence: { recurrenceId: r.id, base: r.amount, changed: Boolean(change) } };
       if (change?.skipped) skipped.push({ ...item, amount: 0, effect: 0 }); else items.push(item);
     }

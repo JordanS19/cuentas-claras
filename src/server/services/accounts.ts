@@ -27,6 +27,8 @@ export interface Account {
   annualRate: number | null;
   /** Interés estimado de un mes, sin impuestos, en la moneda de la cuenta: saldo × tasa / 12. En una deuda es costo; en lo demás, ganancia. */
   monthlyInterest: number;
+  /** Cuenta de donde normalmente sale el dinero para pagar esta deuda. */
+  payFromId: string | null; payFrom: string | null;
 }
 
 export interface Rate { currency: Currency; rate: number; as_of: ISODate; stale: boolean }
@@ -53,14 +55,14 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
          from positions p join position_values v on v.position_id = p.id
         where p.user_id=$1 and (p.closed_on is null or p.closed_on > $2) and v.as_of <= $2 order by p.id, v.as_of desc, v.created_at desc
      ), pos as (select account_id, sum(value_cents)::bigint total, min(as_of) as_of from vals group by 1)
-     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived, a.annual_rate as "annualRate",
+     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived, a.annual_rate as "annualRate", a.pay_from_account_id as "payFromId", pf.name as "payFrom",
             (s.balance_cents + coalesce((
               select sum(f.delta) from account_flows f
                where f.user_id=$1 and f.account_id=a.id and f.date <= $2
                  and (f.date > s.as_of or (f.date = s.as_of and f.created_at > s.created_at))), 0))::bigint as cash,
             coalesce(pos.total, 0)::bigint as positions,
             case when a.type='inversion' and pos.as_of is not null then least(pos.as_of, s.as_of) else s.as_of end as "asOf"
-       from accounts a join snap s on s.account_id=a.id left join pos on pos.account_id=a.id
+       from accounts a join snap s on s.account_id=a.id left join pos on pos.account_id=a.id left join accounts pf on pf.id=a.pay_from_account_id
       where a.user_id=$1 and ($3 or a.archived_at is null)
       order by array_position(array['debito','efectivo','ahorro','inversion','tarjeta','prestamo'], a.type), lower(a.name)`,
     [userId, today, includeArchived]);
@@ -79,20 +81,29 @@ export async function getAccount(ctx: Ctx, id: string): Promise<Account> {
   return found;
 }
 
-export interface AccountInput { name: string; institution: string; annualRate?: number | null }
+export interface AccountInput { name: string; institution: string; annualRate?: number | null; payFromId?: string | null }
 function clean(i: AccountInput) {
   const name = i.name.trim();
   if (!name || name.length > 60) throw new UserError("El nombre debe tener entre 1 y 60 caracteres.");
   return { name, institution: i.institution.trim().slice(0, 60) };
 }
 
+/** Cuenta en pesos con dinero disponible: de ahí puede salir un pago. */
+export async function payingAccount(ctx: Ctx, id: string) {
+  const a = await getAccount(ctx, id);
+  if (a.archived || a.currency !== "MXN" || !["debito", "efectivo", "ahorro"].includes(a.type)) throw new UserError("Elige una cuenta en pesos de débito, efectivo o ahorro para pagar.");
+  return a;
+}
+
 /** `balance` siempre positivo o cero en deudas: es lo que se debe. */
 export async function createAccount(ctx: Ctx, input: AccountInput & { type: AccountType; currency: Currency; balance: number }) {
   const { name, institution } = clean(input);
+  const payFrom = isDebt(input.type) ? input.payFromId || null : null;
+  if (payFrom) await payingAccount(ctx, payFrom);
   return inTx(ctx, async ({ db, userId, today }) => {
     const [a] = await db.query<{ id: string }>(
-      "insert into accounts (user_id, name, institution, type, currency, annual_rate) values ($1,$2,$3,$4,$5,$6) returning id",
-      [userId, name, institution, input.type, input.currency, rateFor(input.type, input.annualRate)]);
+      "insert into accounts (user_id, name, institution, type, currency, annual_rate, pay_from_account_id) values ($1,$2,$3,$4,$5,$6,$7) returning id",
+      [userId, name, institution, input.type, input.currency, rateFor(input.type, input.annualRate), payFrom]);
     await db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
       [userId, a!.id, isDebt(input.type) ? -input.balance : input.balance, today]);
     return a!.id;
@@ -100,7 +111,9 @@ export async function createAccount(ctx: Ctx, input: AccountInput & { type: Acco
 }
 export async function renameAccount(ctx: Ctx, id: string, input: AccountInput) {
   const { db, userId } = ctx, { name, institution } = clean(input), { type } = await getAccount(ctx, id);
-  await db.query("update accounts set name=$3, institution=$4, annual_rate=$5 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate)]);
+  const payFrom = isDebt(type) ? input.payFromId || null : null;
+  if (payFrom) await payingAccount(ctx, payFrom);
+  await db.query("update accounts set name=$3, institution=$4, annual_rate=$5, pay_from_account_id=$6 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate), payFrom]);
 }
 export async function captureBalance(ctx: Ctx, id: string, balance: number) {
   const a = await getAccount(ctx, id);
@@ -113,8 +126,9 @@ export async function setAccountArchived(ctx: Ctx, id: string, archived: boolean
     if (a.value !== 0) throw new UserError("Deja la cuenta en cero antes de archivarla, para que tu patrimonio siga cuadrando.");
     const [goal] = await ctx.db.query("select 1 from goals where user_id=$1 and linked_account_id=$2 and deleted_at is null", [ctx.userId, id]);
     if (goal) throw new UserError("Una meta está vinculada a esta cuenta. Elimina la meta primero.");
-    const [rec] = await ctx.db.query("select 1 from recurrences where user_id=$1 and account_id=$2 and active and (end_date is null or next_date <= end_date)", [ctx.userId, id]);
+    const [rec] = await ctx.db.query("select 1 from recurrences where user_id=$1 and $2 in (account_id, to_account_id) and active and (end_date is null or next_date <= end_date)", [ctx.userId, id]);
     if (rec) throw new UserError("Un movimiento programado usa esta cuenta. Páusalo antes de archivarla.");
+    await ctx.db.query("update accounts set pay_from_account_id=null where user_id=$1 and pay_from_account_id=$2", [ctx.userId, id]);
   }
   await ctx.db.query("update accounts set archived_at = case when $3 then now() end where id=$1 and user_id=$2", [id, ctx.userId, archived]);
 }

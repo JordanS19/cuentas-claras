@@ -221,6 +221,41 @@ describe("hacia adelante y hacia atrás", () => {
   });
 });
 
+describe("pago programado de una deuda", () => {
+  const setup = async () => {
+    const n = await debit(1_000_000), t = await acc.createAccount(ctx, { name: "Auto", institution: "", type: "prestamo", currency: "MXN", balance: 5_000_000, payFromId: n });
+    return { n, t };
+  };
+  const pay = (n: string | null, t: string | null, o: object = {}) => rec.createRecurrence(ctx, { type: "traspaso", amount: 300_000, categoryId: null, accountId: n, toAccountId: t, description: "", frequency: "mensual", nextDate: "2027-01-10", ...o });
+  it("baja la nómina y la deuda, no es gasto y el patrimonio queda igual", async () => {
+    const { n, t } = await setup(), before = await total();
+    await pay(n, t);
+    const f = await forecast(ctx, "2027-01-31");
+    expect([f.items[0]!.title, f.items[0]!.amount, f.balanceOn("2027-01-10")]).toEqual(["Pago de Auto", -300_000, 700_000]);
+    const later = { ...ctx, today: "2027-01-10" };
+    expect(await rec.processDue(later)).toBe(1);
+    expect([await cash(n, later), await cash(t, later), await total(later)]).toEqual([700_000, -4_700_000, before]);
+    expect(await mov.countMovements(later, { type: "gasto" })).toBe(0);
+    await rec.setOccurrence(later, (await rec.listRecurrences(later))[0]!.id, "2027-02-10", { amount: 350_000 });
+    expect((await forecast(later, "2027-02-28")).balanceOn("2027-02-10")).toBe(350_000);
+  });
+  it("exige una deuda y una cuenta con dinero, y un gasto se puede volver pago", async () => {
+    const { n, t } = await setup(), i = await invest(100);
+    for (const [a, b] of [[null, t], [n, null], [n, i], [i, t], [t, t]] as const) await expect(pay(a, b)).rejects.toThrow();
+    await expect(acc.createAccount(ctx, { name: "X", institution: "", type: "tarjeta", currency: "MXN", balance: 1, payFromId: i })).rejects.toThrow(/débito/);
+    await rec.createRecurrence(ctx, { type: "gasto", amount: 300_000, categoryId: await cat("Deudas"), accountId: n, description: "Auto", frequency: "mensual", nextDate: "2027-01-10" });
+    const [r] = await rec.listRecurrences(ctx);
+    await rec.updateRecurrence(ctx, r!.id, { ...r!, type: "traspaso", toAccountId: t });
+    expect((await rec.listRecurrences(ctx))[0]).toMatchObject({ type: "traspaso", categoryId: null, toAccount: "Auto" });
+  });
+  it("recuerda con qué cuenta se paga y lo olvida al archivarla", async () => {
+    const n = await debit(0), t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 5, payFromId: n });
+    expect((await acc.getAccount(ctx, t)).payFromId).toBe(n);
+    await acc.setAccountArchived(ctx, n, true);
+    expect((await acc.getAccount(ctx, t)).payFromId).toBeNull();
+  });
+});
+
 describe("una sola fecha de un programado", () => {
   const pay = async (o: object = {}) => rec.createRecurrence(ctx, { type: "ingreso", amount: 1_000_000, categoryId: await cat("Sueldo"), accountId: null, description: "Sueldo", frequency: "mensual", nextDate: "2027-01-15", ...o });
   const only = async () => (await rec.listRecurrences(ctx))[0]!.id;

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { archiveAccountAction, setRateAction } from "@/app/actions";
 import { AccountForm } from "@/components/account-form";
 import { AsOf, Title } from "@/components/bits";
-import { debtChoices, sourceChoices } from "@/components/choices";
+import { debtChoices, payingChoices, sourceChoices } from "@/components/choices";
 import { MovementForm } from "@/components/movement-form";
 import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
@@ -33,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   const cost = interest > 0 && `Unos ${formatMoney(interest)} de interés al mes si no las liquidas`;
   const row = (a: Account) => (
     <li key={a.id}>
-      <div className="grow"><Link href={a.type === "inversion" ? `/inversiones/${a.id}` : `/cuentas/${a.id}`}><strong>{a.name}</strong></Link><small>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}{a.annualRate !== null ? `, ${a.annualRate ? `${formatPercent(a.annualRate, 2)} anual` : "sin intereses"}` : ""}</small></div>
+      <div className="grow"><Link href={a.type === "inversion" ? `/inversiones/${a.id}` : `/cuentas/${a.id}`}><strong>{a.name}</strong></Link><small>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}{a.annualRate !== null ? `, ${a.annualRate ? `${formatPercent(a.annualRate, 2)} anual` : "sin intereses"}` : ""}{a.payFrom ? `, se paga con ${a.payFrom}` : ""}</small></div>
       <div className="end"><strong className="num">{formatMoney(isDebt(a.type) ? -a.value : a.value, a.currency)}</strong>{a.currency !== "MXN" && a.valueMxn !== null && <small className="num">{formatMoney(a.valueMxn)} en pesos</small>}<AsOf date={a.asOf} stale={a.stale} /></div>
       {a.type === "inversion" ? <Link className="button quiet" href={`/inversiones/${a.id}`}>Ver</Link> : <Modal trigger="Actualizar" title={`Saldo de ${a.name}`} className="button quiet" label={`Actualizar saldo de ${a.name}`}><CaptureForm kind="saldo" options={[{ id: a.id, name: a.name, cents: isDebt(a.type) ? -a.cash : a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>}
     </li>
@@ -41,7 +41,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   const group = (title: string, items: Account[], total: number, extra?: React.ReactNode) => items.length > 0 && <section className="tile" style={{ flex: "1 1 24rem" }}><div className="split"><h2>{title}</h2><strong className="num" style={{ fontSize: "1.0625rem" }}>{formatMoney(total)}</strong></div><ul className="rows">{items.map(row)}</ul>{extra}</section>;
   return (
     <>
-      <Title title="Cuentas" actions={<>{active.length > 1 && <Modal trigger="Mover dinero" title="Mover dinero" className="button quiet"><MovementForm options={options} type="traspaso" /></Modal>}<Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal></>}>Tienes {formatMoney(have)}{worth.debts < 0 ? ` y debes ${formatMoney(-worth.debts)}` : ""}.</Title>
+      <Title title="Cuentas" actions={<>{active.length > 1 && <Modal trigger="Mover dinero" title="Mover dinero" className="button quiet"><MovementForm options={options} type="traspaso" /></Modal>}<Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm sources={payingChoices(active)} /></Modal></>}>Tienes {formatMoney(have)}{worth.debts < 0 ? ` y debes ${formatMoney(-worth.debts)}` : ""}.</Title>
       {worth.missingRates.length > 0 && <p className="note warn">Falta el tipo de cambio de {worth.missingRates.join(" y ")}: esas cuentas no se suman. <Link href="/cuentas?vista=lista#cambio">Capturarlo</Link></p>}
       {active.length === 0 ? <p className="empty">Agrega el dinero que tienes hoy: débito, efectivo, inversiones y también lo que debes.</p> : <>
         <nav className="inline" aria-label="Vista"><Link className="chip" href="/cuentas" aria-current={list ? undefined : "true"}>Mapa</Link><Link className="chip" href="/cuentas?vista=lista" aria-current={list ? "true" : undefined}>Lista</Link></nav>

@@ -6,7 +6,7 @@ import type { Db } from "../db";
 /** De padres a hijos: es el orden para insertar, y al revés para borrar. */
 const TABLES = ["accounts", "account_snapshots", "exchange_rates", "categories", "goals", "recurrences", "recurrence_overrides", "movements", "budgets", "budget_alerts", "positions", "position_values", "investment_events", "net_calculations"] as const;
 const REFERENCES: Record<string, (typeof TABLES)[number]> = {
-  account_id: "accounts", to_account_id: "accounts", linked_account_id: "accounts", category_id: "categories",
+  account_id: "accounts", to_account_id: "accounts", linked_account_id: "accounts", pay_from_account_id: "accounts", category_id: "categories",
   goal_id: "goals", from_goal_id: "goals", recurrence_id: "recurrences", position_id: "positions",
 };
 const VERSION = 1;
@@ -53,7 +53,8 @@ export async function replaceData(db: Db, userId: string, file: SessionFile): Pr
       const ids = new Map<string, Map<string, string>>();
       for (const table of TABLES) {
         const rows = file.datos[table] ?? [];
-        const own = new Map<string, string>();
+        // Se reparten antes de recorrer los renglones: una cuenta puede apuntar a otra que viene después.
+        const own = new Map(rows.map((r) => [String(r.id), randomUUID() as string]));
         ids.set(table, own);
         if (!rows.length) continue;
         const known = new Set((await t.query<{ name: string }>("select column_name as name from information_schema.columns where table_schema=current_schema() and table_name=$1", [table])).map((c) => c.name));
@@ -62,7 +63,7 @@ export async function replaceData(db: Db, userId: string, file: SessionFile): Pr
           const out: Record<string, unknown> = {};
           for (const c of columns) {
             const v = row[c] ?? null;
-            if (c === "id") { const fresh = randomUUID(); own.set(String(v), fresh); out.id = fresh; }
+            if (c === "id") out.id = own.get(String(v));
             else if (REFERENCES[c] && v !== null) {
               const target = ids.get(REFERENCES[c]!)?.get(String(v));
               if (!target) throw new Error(`${table}.${c} apunta a algo que no está en el archivo`);

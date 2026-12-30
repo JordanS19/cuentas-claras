@@ -46,7 +46,7 @@ export const getGoals = cache(async () => listGoals(await requireCtx()));
 export interface FormOptions {
   today: string; lastAccountId: string;
   categories: { id: string; name: string; type: string }[];
-  accounts: { id: string; name: string; type: string; currency: string }[];
+  accounts: { id: string; name: string; type: string; currency: string; payFromId: string | null }[];
   goals: { id: string; name: string }[];
 }
 export const getFormOptions = cache(async (): Promise<FormOptions> => {
@@ -58,7 +58,7 @@ export const getFormOptions = cache(async (): Promise<FormOptions> => {
   return {
     today: ctx.today, lastAccountId: last[0]?.id ?? "",
     categories: categories.map(({ id, name, type }) => ({ id, name, type })),
-    accounts: accounts.map(({ id, name, type, currency }) => ({ id, name, type, currency })),
+    accounts: accounts.map(({ id, name, type, currency, payFromId }) => ({ id, name, type, currency, payFromId })),
     goals: goals.filter((g) => !g.linkedAccountId).map(({ id, name }) => ({ id, name })),
   };
 });

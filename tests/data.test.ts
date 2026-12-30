@@ -80,6 +80,7 @@ describe("importar y sesiones", () => {
     expect(text).not.toContain("clave");
     await db.query("delete from movements where user_id=$1", [a.userId]);
     await replaceData(db, a.userId, parseSessionFile(text));
+    expect((await acc.listAccounts(a)).find((x) => x.type === "tarjeta")!.payFrom).toBe("Nómina");
     expect((await listOverrides(a)).map((o) => o.amount)).toEqual([123]);
     expect(await view(a)).toEqual(before);
     const b = await auth.registerFromFile(db, "b@prueba.mx", PASS, "America/Hermosillo", parseSessionFile(text));
@@ -90,8 +91,9 @@ describe("importar y sesiones", () => {
     const a = await user(db);
     await loadDemo(a);
     const file = await exportSession(db, a.userId);
-    for (const x of file.datos.accounts!) delete x.annual_rate;
-    for (const x of file.datos.recurrences!) delete x.end_date;
+    for (const x of file.datos.accounts!) { delete x.annual_rate; delete x.pay_from_account_id; }
+    file.datos.recurrences = file.datos.recurrences!.filter((x) => x.type !== "traspaso");
+    for (const x of file.datos.recurrences) { delete x.end_date; delete x.to_account_id; }
     await replaceData(db, a.userId, file);
     expect((await acc.listAccounts(a)).every((x) => x.annualRate === null)).toBe(true);
   });

@@ -5,6 +5,7 @@ import { deleteMovementAction, saveMovementAction } from "@/app/actions";
 import { centsToInput } from "@/domain/money";
 import type { Movement, MovementType } from "@/server/services/movements";
 import type { FormOptions } from "@/server/session";
+import { AccountSelect } from "./account-select";
 import { AmountField } from "./quick-forms";
 import { ActionButton, ActionForm } from "./ui";
 
@@ -20,7 +21,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
   if (m?.categoryId && m.type === type && !cats.some((c) => c.id === m.categoryId)) cats.push({ id: m.categoryId, name: `${m.category} (archivada)`, type });
   const accounts = [...options.accounts];
   for (const [id, name, currency] of [[m?.accountId, m?.account, m?.currency], [m?.toAccountId, m?.toAccount, m?.toCurrency]] as const) {
-    if (id && !accounts.some((a) => a.id === id)) accounts.push({ id, name: `${name} (archivada)`, type: "debito", currency: currency ?? "MXN" });
+    if (id && !accounts.some((a) => a.id === id)) accounts.push({ id, name: `${name} (archivada)`, type: "debito", currency: currency ?? "MXN", payFromId: null });
   }
   const goals = [...options.goals];
   for (const [id, name] of [[m?.goalId, m?.goal], [m?.fromGoalId, m?.fromGoal]] as const) if (id && !goals.some((g) => g.id === id)) goals.push({ id, name: `${name} (eliminada)` });
@@ -53,7 +54,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
         )}
         <div className="pair">
           <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? date ?? options.today} /></label>
-          {type !== "traspaso" && <label>Cuenta<select name="accountId" defaultValue={m ? (m.accountId ?? "") : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")}><option value="">Sin cuenta</option>{spending.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
+          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} accounts={spending} value={m ? (m.accountId ?? "") : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")} />}
         </div>
         <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>
           <summary>Más detalles</summary>

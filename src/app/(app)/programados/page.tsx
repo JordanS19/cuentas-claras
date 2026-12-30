@@ -9,7 +9,7 @@ import { addDays, addMonths, formatDate, formatMonth, isISODate, monthStart, occ
 import { formatMoney } from "@/domain/money";
 import { type ForecastItem, forecast, lowestPoint } from "@/server/services/forecast";
 import { listMovements } from "@/server/services/movements";
-import { type Override, type Recurrence, hasEnded, listOverrides, listRecurrences } from "@/server/services/recurrences";
+import { type Override, type Recurrence, hasEnded, listOverrides, listRecurrences, recurrenceName } from "@/server/services/recurrences";
 import { getAccounts, getFormOptions, requireCtx } from "@/server/session";
 export const metadata = { title: "Movimientos programados" };
 const EVERY = { semanal: "cada semana", quincenal: "cada quincena", mensual: "cada mes", anual: "cada año" };
@@ -27,7 +27,7 @@ function upcoming(r: Recurrence, changes: Override[]) {
   return `Próximo: ${formatDate(r.nextDate)}${c?.skipped ? ", no ocurre esa vez" : c?.amount ? `, por ${formatMoney(c.amount)}` : ""}`;
 }
 function cellItem(i: ForecastItem, skipped = false): CellItem {
-  const o = i.occurrence, notes = [o?.changed && !skipped && "Cambiado solo esta vez", i.account === null && "Sin cuenta", !i.effect && !skipped && i.account && `Con ${i.account}: no baja tu disponible hasta que lo pagues`].filter(Boolean);
+  const o = i.occurrence, notes = [o?.changed && !skipped && "Cambiado solo esta vez", i.account === null && "Sin cuenta", !i.effect && !skipped && i.amount < 0 && i.account && `Con ${i.account}: no baja tu disponible hasta que lo pagues`].filter(Boolean);
   return { title: i.title, amount: signed(i.amount), positive: i.amount > 0, note: notes.join(". "), movement: i.movement ?? null,
     occurrence: o ? { id: o.recurrenceId, date: i.date, day: formatDate(i.date), title: i.title, cents: Math.abs(i.amount) || o.base, base: o.base, changed: o.changed, skipped } : null };
 }
@@ -53,8 +53,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
     <>
       <Link className="back" href="/movimientos">Volver a Movimientos</Link>
       <Title title={low ? `Tu punto más bajo será el ${formatDate(low.date, "long").replace(/ de \d{4}$/, "")}, con ${formatMoney(low.balance)}` : "Movimientos programados"} actions={<Modal trigger="Programar movimiento" title="Programar movimiento"><RecurrenceForm options={options} /></Modal>}>{low ? "En los próximos 31 días, sin contar tus gastos del día a día." : "Lo que programes se registra solo en su fecha, y aquí ves cuánto tendrás cada día."}</Title>
-      {loose.length > 0 && <div className="note warn"><div className="head"><span>{loose.map((r) => r.description || r.category).join(", ")}: {loose.length === 1 ? "no tiene" : "no tienen"} cuenta. Se {loose.length === 1 ? "cuenta" : "cuentan"} en la proyección, pero al llegar la fecha no {loose.length === 1 ? "moverá" : "moverán"} ningún saldo.</span>
-        {usable.length > 0 && <Modal trigger="Asignar cuenta" title="Asignar cuenta" className="button quiet"><ActionForm action={assignAccountAction} submit="Asignar cuenta"><p>Se usa desde la próxima fecha en: {loose.map((r) => r.description || r.category).join(", ")}. Lo ya registrado no cambia.</p><label>Cuenta<select name="accountId" required>{usable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label></ActionForm></Modal>}</div></div>}
+      {loose.length > 0 && <div className="note warn"><div className="head"><span>{loose.map((r) => recurrenceName(r)).join(", ")}: {loose.length === 1 ? "no tiene" : "no tienen"} cuenta. Se {loose.length === 1 ? "cuenta" : "cuentan"} en la proyección, pero al llegar la fecha no {loose.length === 1 ? "moverá" : "moverán"} ningún saldo.</span>
+        {usable.length > 0 && <Modal trigger="Asignar cuenta" title="Asignar cuenta" className="button quiet"><ActionForm action={assignAccountAction} submit="Asignar cuenta"><p>Se usa desde la próxima fecha en: {loose.map((r) => recurrenceName(r)).join(", ")}. Lo ya registrado no cambia.</p><label>Cuenta<select name="accountId" required>{usable.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label></ActionForm></Modal>}</div></div>}
       <nav className="inline" aria-label="Mes">{month > addMonths(now, -24) && <Link className="button quiet" href={link(addMonths(month, -1))}>{formatMonth(addMonths(month, -1))}</Link>}<strong style={{ padding: "0 .75rem" }}>{formatMonth(month)}</strong>{month < horizon && <Link className="button quiet" href={link(addMonths(month, 1))}>{formatMonth(addMonths(month, 1))}</Link>}</nav>
       <Calendar key={month} cells={cells} options={options} initial={selected} />
       <ul className="rows agenda" aria-label={`Agenda de ${formatMonth(month).toLowerCase()}`}>
@@ -64,9 +64,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       <p className="hint">El saldo es lo que tendrás en débito, efectivo y ahorro al terminar el día: lo del día anterior, más ingresos, menos gastos. Un cargo a tu tarjeta cuenta hasta que la pagas.</p>
       <section><h2>Todo lo que se repite</h2>
         {items.length ? <ul className="rows">{items.map((r) => <li key={r.id}>
-          <div className="grow"><strong>{r.description || r.category}</strong><small>{r.category}, {EVERY[r.frequency]}{r.account ? `, ${r.account}` : ""}</small></div>
+          <div className="grow"><strong>{recurrenceName(r)}</strong><small>{r.category ?? "Pago de deuda"}, {EVERY[r.frequency]}{r.type === "traspaso" ? `, de ${r.account} a ${r.toAccount}` : r.account ? `, ${r.account}` : ""}</small></div>
           <div className="end"><strong className={r.type === "ingreso" ? "num positive" : "num"}>{r.type === "ingreso" ? "+" : "−"}{formatMoney(r.amount)}</strong>{!hasEnded(r) && <small>{upcoming(r, changes.filter((o) => o.recurrenceId === r.id))}</small>}{r.endDate && <small>{ends(r, changes.filter((o) => o.recurrenceId === r.id))}</small>}</div>
-          <div className="actions"><Modal trigger="Editar" title="Editar programado" className="link" label={`Editar ${r.description || r.category}`}><RecurrenceForm options={options} r={r} /></Modal>{!hasEnded(r) && <ActionButton action={toggleRecurrenceAction} fields={{ id: r.id, active: String(!r.active) }}>{r.active ? "Pausar" : "Reanudar"}</ActionButton>}<ActionButton action={deleteRecurrenceAction} fields={{ id: r.id }} confirm="¿Eliminar este programado? Los movimientos ya registrados se conservan.">Eliminar</ActionButton></div>
+          <div className="actions"><Modal trigger="Editar" title="Editar programado" className="link" label={`Editar ${recurrenceName(r)}`}><RecurrenceForm options={options} r={r} /></Modal>{!hasEnded(r) && <ActionButton action={toggleRecurrenceAction} fields={{ id: r.id, active: String(!r.active) }}>{r.active ? "Pausar" : "Reanudar"}</ActionButton>}<ActionButton action={deleteRecurrenceAction} fields={{ id: r.id }} confirm="¿Eliminar este programado? Los movimientos ya registrados se conservan.">Eliminar</ActionButton></div>
         </li>)}</ul> : <p className="empty">Programa tu renta, suscripciones o sueldo para no capturarlos cada vez.</p>}</section>
     </>
   );

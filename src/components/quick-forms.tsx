@@ -5,7 +5,7 @@ import { captureBalanceAction, captureValueAction, saveMovementAction } from "@/
 import { centsToInput } from "@/domain/money";
 import { ActionForm } from "./ui";
 
-export interface Choice { id: string; name: string; cents: number; currency?: string; debt?: boolean }
+export interface Choice { id: string; name: string; cents: number; currency?: string; debt?: boolean; from?: string }
 
 export function AmountField({ name = "amount", label, value, currency = "MXN" }: { name?: string; label: string; value?: string; currency?: string }) {
   return <label className="amount">{label}{currency !== "MXN" ? ` (${currency})` : ""}<span className="peso"><span aria-hidden>$</span><input key={value} name={name} inputMode="decimal" autoComplete="off" placeholder="0.00" required autoFocus defaultValue={value} /></span></label>;
@@ -30,13 +30,14 @@ export function CaptureForm({ kind, options }: { kind: "saldo" | "valor"; option
 
 /** Traspaso guiado: aportar a una meta o pagar una deuda. Los destinos son "a:cuenta" o "g:meta". */
 export function TransferForm({ targets, sources, today, ask, legend, submit, note }: { targets: Choice[]; sources: Choice[]; today: string; ask: string; legend: string; submit: string; note?: string }) {
-  const [to, setTo] = useState(targets[0]?.id ?? ""), [from, setFrom] = useState(sources[0]?.id ?? "");
+  const usual = (id?: string) => sources.find((s) => s.id === targets.find((t) => t.id === id)?.from)?.id;
+  const [to, setTo] = useState(targets[0]?.id ?? ""), [from, setFrom] = useState(usual(targets[0]?.id) ?? sources[0]?.id ?? "");
   if (!targets.length || !sources.length) return <p>{sources.length ? "Todavía no hay a dónde mover el dinero." : "Primero agrega la cuenta de donde sale el dinero."}</p>;
   return (
     <ActionForm action={saveMovementAction} submit={submit}>
       <input type="hidden" name="type" value="traspaso" />
       <AmountField label={ask} />
-      {targets.length > 1 ? <Choices legend={legend} name="to" options={targets} value={to} onChange={setTo} /> : <input type="hidden" name="to" value={to} />}
+      {targets.length > 1 ? <Choices legend={legend} name="to" options={targets} value={to} onChange={(id) => { setTo(id); setFrom(usual(id) ?? from); }} /> : <input type="hidden" name="to" value={to} />}
       <Choices legend="Sale de" name="from" options={sources} value={from} onChange={setFrom} />
       <label>Fecha<input type="date" name="date" required defaultValue={today} /></label>
       <p className="hint">{note ?? "Mover dinero entre lo tuyo no cuenta como gasto."}</p>

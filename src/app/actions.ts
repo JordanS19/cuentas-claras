@@ -159,9 +159,10 @@ const FREQUENCIES = ["semanal", "quincenal", "mensual", "anual"] as const satisf
 export async function saveRecurrenceAction(f: FormData): Promise<Result> {
   return run(async (c) => {
     const key = optional(f, "id");
-    const input = { type: pick(f, "type", ["gasto", "ingreso"] as const), amount: parseMoney(f.get("amount")), categoryId: id(f, "categoryId"), accountId: optional(f, "accountId"), description: text(f, "description"), frequency: pick(f, "frequency", FREQUENCIES), nextDate: text(f, "nextDate"), endDate: text(f, "endDate") || null };
+    const type = pick(f, "type", ["gasto", "ingreso", "traspaso"] as const);
+    const input = { type, amount: parseMoney(f.get("amount")), categoryId: type === "traspaso" ? null : id(f, "categoryId"), accountId: optional(f, "accountId"), toAccountId: optional(f, "toAccountId"), description: text(f, "description"), frequency: pick(f, "frequency", FREQUENCIES), nextDate: text(f, "nextDate"), endDate: text(f, "endDate") || null };
     if (key) await recurrences.updateRecurrence(c, key, input); else await recurrences.createRecurrence(c, input);
-    return key ? "Cambios guardados" : "Movimiento programado";
+    return key ? "Cambios guardados" : type === "traspaso" ? "Pago programado" : "Movimiento programado";
   });
 }
 /** Cambia una sola fecha de un programado: `mode` es monto, omitir o normal. */
@@ -195,11 +196,11 @@ const CURRENCIES = ["MXN", "USD", "EUR"] as const;
 export async function createAccountAction(f: FormData): Promise<Result> {
   return run(async (c) => {
     const type = pick(f, "type", Object.keys(accounts.ACCOUNT_TYPES) as accounts.AccountType[]);
-    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }), annualRate: annualRate(f) });
+    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }), annualRate: annualRate(f), payFromId: optional(f, "payFromId") });
     return "Cuenta agregada";
   });
 }
-export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution"), annualRate: annualRate(f) }); return "Cambios guardados"; }); }
+export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution"), annualRate: annualRate(f), payFromId: optional(f, "payFromId") }); return "Cambios guardados"; }); }
 export async function captureBalanceAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.captureBalance(c, id(f), parseMoney(f.get("balance"), { label: "El saldo", allowZero: true, allowNegative: true })); return "Saldo actualizado"; }); }
 export async function archiveAccountAction(f: FormData): Promise<Result> { return run(async (c) => { const a = text(f, "archived") === "true"; await accounts.setAccountArchived(c, id(f), a); return a ? "Cuenta archivada" : "Cuenta reactivada"; }); }
 export async function setRateAction(f: FormData): Promise<Result> {

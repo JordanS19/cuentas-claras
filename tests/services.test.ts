@@ -230,8 +230,30 @@ describe("tasa de las deudas", () => {
     await acc.renameAccount(ctx, t, { name: "TC", institution: "", annualRate: null });
     expect((await acc.getAccount(ctx, t)).annualRate).toBeNull();
     const d = await acc.createAccount(ctx, { name: "D", institution: "", type: "debito", currency: "MXN", balance: 100, annualRate: 60 });
-    await acc.renameAccount(ctx, d, { name: "D", institution: "", annualRate: 9 });
+    await acc.renameAccount(ctx, d, { name: "D", institution: "", annualRate: 0 });
     expect((await acc.getAccount(ctx, d)).annualRate).toBeNull();
+    const e = await acc.createAccount(ctx, { name: "E", institution: "", type: "efectivo", currency: "MXN", balance: 100, annualRate: 60 });
+    expect((await acc.getAccount(ctx, e)).annualRate).toBeNull();
+  });
+  it("una inversión pasa a disponible sin cambiar el patrimonio, y ya recibe gastos", async () => {
+    const i = await invest(100_000);
+    await inv.addPosition(ctx, i, { instrument: "CETES", units: 10, cost: 50_000, value: 52_000, payFromCash: true });
+    const before = await acc.netWorth(ctx);
+    expect(before).toMatchObject({ liquid: 0, investments: 102_000 });
+    await inv.makeAvailable(ctx, i, "debito", 12);
+    expect(await acc.netWorth(ctx)).toMatchObject({ liquid: 102_000, investments: 0, total: before.total });
+    expect(await acc.getAccount(ctx, i)).toMatchObject({ type: "debito", cash: 102_000, positions: 0, monthlyInterest: 1_020 });
+    expect((await acc.balanceHistory(ctx, i))[0]!.balance).toBe(102_000);
+    await mov.createMovement(ctx, { type: "gasto", amount: 2_000, date: TODAY, categoryId: await cat("Otros"), accountId: i });
+    expect(await cash(i)).toBe(100_000);
+    expect((await forecast(ctx, "2027-01-31")).start).toBe(100_000);
+    await expect(inv.makeAvailable(ctx, i, "debito", 12)).rejects.toThrow();
+  });
+  it("no convierte la cuenta de una meta", async () => {
+    const i = await invest(100_000);
+    await goals.createGoal(ctx, { name: "M", kind: "inversion", target: 1_000_000, targetDate: "2030-01-01", annualRate: 9, initial: 0, initialInAccount: true, linkedAccountId: i });
+    await expect(inv.makeAvailable(ctx, i, "ahorro", null)).rejects.toThrow(/meta/);
+    expect((await acc.getAccount(ctx, i)).type).toBe("inversion");
   });
 });
 

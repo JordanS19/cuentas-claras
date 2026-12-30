@@ -8,6 +8,9 @@ export const ACCOUNT_TYPES = {
 export type AccountType = keyof typeof ACCOUNT_TYPES;
 export type Currency = "MXN" | "USD" | "EUR";
 export const isDebt = (t: AccountType) => t === "tarjeta" || t === "prestamo";
+export const earns = (t: AccountType) => t === "debito" || t === "ahorro";
+/** Un 0 en una deuda significa «sin intereses»; en una cuenta equivale a no tener tasa. */
+const rateFor = (t: AccountType, rate?: number | null) => (isDebt(t) ? (rate ?? null) : earns(t) ? rate || null : null);
 export const STALE_DAYS = 30;
 
 export interface Account {
@@ -20,9 +23,9 @@ export interface Account {
   /** null si falta capturar el tipo de cambio. */
   valueMxn: number | null;
   asOf: ISODate; stale: boolean;
-  /** Tasa anual en % de una deuda; null si no se ha capturado. */
+  /** Tasa anual en %: la que cobra una deuda o la que paga una cuenta de débito o ahorro. */
   annualRate: number | null;
-  /** Interés estimado de un mes, sin IVA, en la moneda de la cuenta: saldo × tasa / 12. */
+  /** Interés estimado de un mes, sin impuestos, en la moneda de la cuenta: saldo × tasa / 12. En una deuda es costo; en lo demás, ganancia. */
   monthlyInterest: number;
 }
 
@@ -66,7 +69,7 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
     const value = r.cash + r.positions;
     const rate = r.currency === "MXN" ? 1 : rates.get(r.currency);
     return { ...r, value, valueMxn: rate === undefined ? null : Math.round(value * rate), stale: daysBetween(r.asOf, today) > STALE_DAYS,
-      monthlyInterest: value < 0 && r.annualRate ? Math.round((-value * r.annualRate) / 1200) : 0 };
+      monthlyInterest: r.annualRate && (isDebt(r.type) ? value < 0 : value > 0) ? Math.round((Math.abs(value) * r.annualRate) / 1200) : 0 };
   });
 }
 
@@ -89,15 +92,15 @@ export async function createAccount(ctx: Ctx, input: AccountInput & { type: Acco
   return inTx(ctx, async ({ db, userId, today }) => {
     const [a] = await db.query<{ id: string }>(
       "insert into accounts (user_id, name, institution, type, currency, annual_rate) values ($1,$2,$3,$4,$5,$6) returning id",
-      [userId, name, institution, input.type, input.currency, isDebt(input.type) ? (input.annualRate ?? null) : null]);
+      [userId, name, institution, input.type, input.currency, rateFor(input.type, input.annualRate)]);
     await db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
       [userId, a!.id, isDebt(input.type) ? -input.balance : input.balance, today]);
     return a!.id;
   });
 }
-export async function renameAccount({ db, userId }: Ctx, id: string, input: AccountInput) {
-  const { name, institution } = clean(input);
-  await db.query("update accounts set name=$3, institution=$4, annual_rate = case when type in ('tarjeta','prestamo') then $5::numeric end where id=$1 and user_id=$2", [id, userId, name, institution, input.annualRate ?? null]);
+export async function renameAccount(ctx: Ctx, id: string, input: AccountInput) {
+  const { db, userId } = ctx, { name, institution } = clean(input), { type } = await getAccount(ctx, id);
+  await db.query("update accounts set name=$3, institution=$4, annual_rate=$5 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate)]);
 }
 export async function captureBalance(ctx: Ctx, id: string, balance: number) {
   const a = await getAccount(ctx, id);
@@ -119,6 +122,9 @@ export function balanceHistory({ db, userId }: Ctx, id: string) {
   return db.query<{ id: string; balance: number; as_of: ISODate }>(
     "select id, balance_cents as balance, as_of from account_snapshots where user_id=$1 and account_id=$2 order by as_of desc, created_at desc limit 12", [userId, id]);
 }
+
+/** Interés mensual de varias cuentas, en pesos; omite las que no tienen tipo de cambio. */
+export const monthlyInterestMxn = (list: Account[]) => list.reduce((s, a) => s + (a.value && a.valueMxn !== null ? Math.round(a.monthlyInterest * (a.valueMxn / a.value)) : 0), 0);
 
 export interface NetWorth { liquid: number; goals: number; investments: number; debts: number; total: number; missingRates: Currency[] }
 

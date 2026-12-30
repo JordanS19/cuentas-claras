@@ -8,7 +8,7 @@ import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
 import { formatMoney, formatPercent } from "@/domain/money";
 import { groupedTreemap } from "@/domain/treemap";
-import { ACCOUNT_TYPES, type Account, isDebt, listAccounts, listRates, netWorth } from "@/server/services/accounts";
+import { ACCOUNT_TYPES, type Account, isDebt, listAccounts, listRates, monthlyInterestMxn, netWorth } from "@/server/services/accounts";
 import { listInvestments } from "@/server/services/investments";
 import { getFormOptions, getGoals, requireCtx } from "@/server/session";
 export const metadata = { title: "Cuentas" };
@@ -25,11 +25,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   const groups = [
     tone("invertido", investments.flatMap((a) => { const k = a.value && a.valueMxn ? a.valueMxn / a.value : 0, href = `/inversiones/${a.id}`; return [...a.openPositions.map((p) => ({ name: p.instrument, detail: a.name, cents: Math.round(p.value * k), href })), { name: a.openPositions.length ? "Sin invertir" : a.name, detail: a.openPositions.length ? a.name : "Inversión", cents: Math.round(a.cash * k), href }]; })),
     tone("metas", goals.filter((g) => !g.linkedAccountId).map((g) => ({ name: g.name, detail: `Llevas ${formatPercent(g.percent, 0)}`, cents: g.initialInAccount ? g.balance - g.initial : g.balance, href: `/metas/${g.id}` }))),
-    tone("disponible", own.map((a) => ({ name: a.name, detail: a.institution || ACCOUNT_TYPES[a.type], cents: a.valueMxn ?? 0, href: `/cuentas/${a.id}` }))),
+    tone("disponible", own.map((a) => ({ name: a.name, detail: `${a.institution || ACCOUNT_TYPES[a.type]}${a.annualRate ? `, ${formatPercent(a.annualRate, 2)} anual` : ""}`, cents: a.valueMxn ?? 0, href: `/cuentas/${a.id}` }))),
   ];
   const map = (ratio: number, cls: string) => <div className={`map ${cls}`}>{groupedTreemap(groups, ratio).map(({ item: t, ...b }) => <div key={t.href + t.name} className="block" style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}><Link href={t.href} title={`${t.name}: ${formatMoney(t.cents)}`} aria-label={`${t.name}, ${t.detail}, ${formatMoney(t.cents)}`} style={{ "--bg": t.bg, "--ink": t.dark ? "#ffffff" : "#241a3d" } as React.CSSProperties}><span><span className="n">{t.name}</span><span className="s">{t.detail}</span></span><span className="v num">{formatMoney(t.cents)}</span></Link></div>)}</div>;
   const pay = debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sourceChoices(active)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>;
-  const interest = debts.reduce((s, a) => s + (a.valueMxn === null ? 0 : Math.round(a.monthlyInterest * (a.valueMxn / (a.value || 1)))), 0);
+  const interest = monthlyInterestMxn(debts), earned = monthlyInterestMxn(own);
   const cost = interest > 0 && `Unos ${formatMoney(interest)} de interés al mes si no las liquidas`;
   const row = (a: Account) => (
     <li key={a.id}>
@@ -50,7 +50,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
           {map(2.1, "wide-map")}{map(0.5, "tall")}
           <div className="key">{([["Invertido", worth.investments, "#6f53c4"], ["En metas", worth.goals, "#574586"], ["Disponible", worth.liquid, "#ffb38a"]] as const).filter((x) => x[1] > 0).map(([n, v, c]) => <span key={n}><i style={{ background: c }} />{n}, {formatPercent((v / have) * 100, 0)}</span>)}</div>
           {debts.length > 0 && <section className="tile"><div className="head"><span><strong>Debes {formatMoney(-worth.debts)}</strong><br /><span className="muted">{debts.map((d) => d.name).join(", ")}{cost && <><br />{cost}</>}</span></span>{pay}</div></section>}
-        </> : <div className="mosaic" style={{ alignItems: "flex-start" }}>{group("Disponible", own, worth.liquid)}{group("Inversiones", active.filter((a) => a.type === "inversion"), worth.investments)}{group("Deudas", debts, -worth.debts, <>{cost && <p className="muted">{cost}, sin IVA.</p>}{pay && <div>{pay}</div>}</>)}
+        </> : <div className="mosaic" style={{ alignItems: "flex-start" }}>{group("Disponible", own, worth.liquid, earned > 0 && <p className="muted">Genera unos {formatMoney(earned)} al mes, antes de impuestos.</p>)}{group("Inversiones", active.filter((a) => a.type === "inversion"), worth.investments)}{group("Deudas", debts, -worth.debts, <>{cost && <p className="muted">{cost}, sin IVA.</p>}{pay && <div>{pay}</div>}</>)}
           {foreign.length > 0 && <section id="cambio" className="tile" style={{ flex: "1 1 24rem" }}><h2>Tipo de cambio</h2><ul className="rows">{foreign.map((c) => { const r = rates.find((x) => x.currency === c); return <li key={c}><div className="grow"><strong>1 {c}</strong>{r ? <AsOf date={r.as_of} stale={r.stale} /> : <small>Sin capturar</small>}</div>{r && <strong className="num">${r.rate}</strong>}<Modal trigger={r ? "Actualizar" : "Capturar"} title={`Tipo de cambio de ${c}`} className="button quiet"><ActionForm action={setRateAction} submit="Guardar tipo de cambio"><input type="hidden" name="currency" value={c} /><label className="amount">Pesos por 1 {c}<input name="rate" inputMode="decimal" required autoFocus defaultValue={r?.rate} /></label></ActionForm></Modal></li>; })}</ul></section>}</div>}
       </>}
       {old.length > 0 && <details><summary>Cuentas archivadas</summary><ul className="rows">{old.map((a) => <li key={a.id}><strong className="grow">{a.name}</strong><ActionButton action={archiveAccountAction} fields={{ id: a.id, archived: "false" }}>Reactivar</ActionButton></li>)}</ul></details>}

@@ -1,7 +1,7 @@
 import { type ISODate, daysBetween, isISODate } from "@/domain/dates";
 import { UserError } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
-import { type Account, STALE_DAYS, getAccount, listAccounts } from "./accounts";
+import { type Account, STALE_DAYS, captureBalance, getAccount, listAccounts } from "./accounts";
 
 export interface Position { id: string; accountId: string; instrument: string; units: number; cost: number; value: number; asOf: ISODate; stale: boolean; gain: number }
 export interface InvestmentEvent { id: string; type: "dividendo" | "comision" | "compra" | "venta"; amount: number; date: ISODate; note: string; instrument: string | null }
@@ -102,6 +102,21 @@ export async function sellPosition(ctx: Ctx, id: string, amount: number, date: I
 /** Para corregir una captura; deshace también su compra. */
 export async function deletePosition({ db, userId }: Ctx, id: string) {
   await db.query("delete from positions where id=$1 and user_id=$2", [id, userId]);
+}
+/**
+ * Pasa a débito o ahorro una cuenta cuyo dinero se puede usar cuando sea. Cierra sus posiciones a su último
+ * valor para que todo quede en el saldo; el patrimonio no cambia.
+ */
+export async function makeAvailable(ctx: Ctx, id: string, type: "debito" | "ahorro", annualRate: number | null) {
+  await inTx(ctx, async (c) => {
+    const account = await investmentAccount(c, id);
+    const [goal] = await c.db.query("select 1 from goals where user_id=$1 and linked_account_id=$2 and deleted_at is null", [c.userId, id]);
+    if (goal) throw new UserError("Una meta está vinculada a esta cuenta. Elimina la meta primero o deja la cuenta como inversión.");
+    const [current] = await listInvestments(c, [account]);
+    for (const p of current!.openPositions) await sellPosition(c, p.id, p.value, c.today);
+    await c.db.query("update accounts set type=$3, annual_rate=$4 where id=$1 and user_id=$2", [id, c.userId, type, annualRate || null]);
+    await captureBalance(c, id, current!.value); // Para que el historial de saldos muestre el total.
+  });
 }
 export async function addEvent(ctx: Ctx, accountId: string, i: { type: "dividendo" | "comision"; amount: number; date: ISODate; note: string }) {
   if (!isISODate(i.date) || i.date > ctx.today) throw new UserError("La fecha no puede ser futura.");

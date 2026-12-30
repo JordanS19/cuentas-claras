@@ -3,8 +3,10 @@ import { useState } from "react";
 import { createAccountAction } from "@/app/actions";
 import { ActionForm } from "./ui";
 
-export function DebtRateField({ value }: { value?: number | null }) {
-  return <label>Tasa de interés anual, en % (opcional)<input name="annualRate" inputMode="decimal" placeholder="45.5" defaultValue={value ?? ""} /><small>Viene en tu estado de cuenta o contrato, sin IVA. Escribe 0 si es sin intereses.</small></label>;
+export function RateField({ type, value }: { type: string; value?: number | null }) {
+  const debt = type === "tarjeta" || type === "prestamo";
+  if (!debt && type !== "debito" && type !== "ahorro") return null;
+  return <label>{debt ? "Tasa de interés anual, en % (opcional)" : "Rendimiento anual, en % (opcional)"}<input name="annualRate" inputMode="decimal" placeholder={debt ? "45.5" : "7"} defaultValue={value ?? ""} /><small>{debt ? "Viene en tu estado de cuenta o contrato, sin IVA. Escribe 0 si es sin intereses." : "Si tu dinero genera intereses y lo puedes usar cuando quieras, como una nómina en CETES."}</small></label>;
 }
 export function AccountForm({ type: initial = "debito" }: { type?: string }) {
   const [type, setType] = useState(initial);
@@ -17,8 +19,8 @@ export function AccountForm({ type: initial = "debito" }: { type?: string }) {
       <datalist id="instituciones">{["Inbursa", "Nu", "Mercado Pago", "GBM", "Cetesdirecto", "BBVA", "Banamex", "Santander", "Banorte"].map((x) => <option key={x} value={x} />)}</datalist>
       <div className="pair"><label>{debt ? "Cuánto debes hoy" : type === "inversion" ? "Efectivo sin invertir" : "Saldo de hoy"}<input name="balance" inputMode="decimal" placeholder="0.00" /></label>
         <label>Moneda<select name="currency"><option>MXN</option><option>USD</option><option>EUR</option></select></label></div>
-      {debt && <DebtRateField />}
-      {type === "inversion" && <p className="hint">Después agregas tus posiciones (fondos, acciones, CETES) con su costo y valor.</p>}
+      <RateField key={debt ? "d" : "r"} type={type} />
+      {type === "inversion" && <p className="hint">Después agregas tus posiciones (fondos, acciones, CETES) con su costo y valor. Si puedes usar el dinero cuando quieras, mejor elige Débito y pon su rendimiento.</p>}
     </ActionForm>
   );
 }

@@ -11,7 +11,7 @@ import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, Modal } from "@/components/ui";
 import { formatDate, formatMonth } from "@/domain/dates";
 import { formatMoney } from "@/domain/money";
-import { netWorth, netWorthHistory } from "@/server/services/accounts";
+import { earns, monthlyInterestMxn, netWorth, netWorthHistory } from "@/server/services/accounts";
 import { listBudgets } from "@/server/services/budgets";
 import { listInvestments } from "@/server/services/investments";
 import { listMovements } from "@/server/services/movements";
@@ -28,6 +28,7 @@ export default async function Home() {
       <p>¿Ya tienes un archivo de sesión o un CSV? <Link href="/ajustes">Cárgalo desde Ajustes</Link>.</p></section>
   );
   const first = history[0], change = first && history.length > 1 ? worth.total - first.total : 0;
+  const earned = monthlyInterestMxn(accounts.filter((a) => earns(a.type)));
   const debts = accounts.filter((a) => ["tarjeta", "prestamo"].includes(a.type) && a.value < 0), sources = sourceChoices(accounts);
   const positions = investments.flatMap((a) => a.openPositions.map((p) => ({ ...p, currency: a.currency }))).slice(0, 3);
   const shares = investments.flatMap((a) => { const k = a.value && a.valueMxn ? a.valueMxn / a.value : 0; return [...a.openPositions.map((p) => p.value * k), a.cash * k]; }).filter((x) => x > 0).sort((a, b) => b - a);
@@ -42,7 +43,7 @@ export default async function Home() {
           {worth.missingRates.length > 0 && <p className="note warn">Falta sumar tus cuentas en {worth.missingRates.join(" y ")}. <Link href="/cuentas?vista=lista#cambio">Captura el tipo de cambio</Link></p>}
         </section>
         <div className="stack even" style={{ flex: "1 1 19rem" }}>
-          <section className="tile peach"><h2>Disponible en cuentas</h2><div className="head"><p className="big">{formatMoney(worth.liquid)}</p>{cashChoices(accounts).length ? <Modal trigger="Actualizar saldo" title="Actualizar saldo" className="button quiet"><CaptureForm kind="saldo" options={cashChoices(accounts)} /></Modal> : <Modal trigger="Agregar cuenta" title="Agregar cuenta" className="button quiet"><AccountForm /></Modal>}</div></section>
+          <section className="tile peach"><h2>Disponible en cuentas</h2><div className="head"><p className="big">{formatMoney(worth.liquid)}</p>{cashChoices(accounts).length ? <Modal trigger="Actualizar saldo" title="Actualizar saldo" className="button quiet"><CaptureForm kind="saldo" options={cashChoices(accounts)} /></Modal> : <Modal trigger="Agregar cuenta" title="Agregar cuenta" className="button quiet"><AccountForm /></Modal>}</div>{earned > 0 && <small>Genera unos {formatMoney(earned)} al mes</small>}</section>
           <section className="tile dark"><h2>Deudas</h2><div className="head"><p className="big">{formatMoney(-worth.debts)}</p>{debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sources} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>}</div><small>{debts.length ? debts.map((a) => a.name).join(", ") : "No tienes deudas registradas."}</small></section>
         </div>
       </div>

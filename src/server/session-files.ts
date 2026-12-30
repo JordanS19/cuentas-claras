@@ -57,7 +57,7 @@ export async function saveSession(db: Db, userId: string): Promise<void> {
     await prune(dir, DAILY, 30);
   }).catch((e) => console.error("[Cuentas Claras] No se pudo guardar la copia de la sesión:", e));
 }
-export async function safetyCopy(db: Db, userId: string, reason: "cargar" | "importar" | "ejemplo"): Promise<void> {
+export async function safetyCopy(db: Db, userId: string, reason: "cargar" | "importar" | "ejemplo" | "convertir"): Promise<void> {
   if (!LOCAL) return;
   await queue(async () => {
     const file = await exportSession(db, userId, true), { correo, zona } = file.cuenta;
@@ -69,7 +69,7 @@ export async function safetyCopy(db: Db, userId: string, reason: "cargar" | "imp
 }
 
 export interface Copy { name: string; day: string; label: string }
-const REASON: Record<string, string> = { cargar: "antes de cargar un archivo", importar: "antes de importar movimientos", ejemplo: "antes de cargar el ejemplo" };
+const REASON: Record<string, string> = { cargar: "antes de cargar un archivo", importar: "antes de importar movimientos", ejemplo: "antes de cargar el ejemplo", convertir: "antes de pasar una cuenta a disponible" };
 /** La copia de hoy se omite: es lo que ya está en pantalla. */
 export async function listCopies(email: string, today = ""): Promise<Copy[]> {
   const names = await fs.readdir(historyDir(email)).catch(() => [] as string[]);

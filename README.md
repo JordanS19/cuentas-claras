@@ -92,6 +92,7 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 - **Programados**: se registran al abrir la app; si pasaron varias fechas, se ponen al corriente.
 - **Fecha final**: un programado se registra hasta ese día, incluido. Después aparece como terminado y se puede extender al editarlo.
 - **Tasa de una deuda**: nominal anual sin IVA. El interés del mes se estima como saldo × tasa / 12 y nunca se suma solo a la deuda.
+- **Rendimiento de una cuenta**: débito y ahorro pueden llevar una tasa y siguen siendo dinero disponible. Se estima igual, antes de impuestos, y no se suma solo.
 - **Proyección del saldo**: disponible en cuentas más programados y movimientos con fecha futura. Un cargo a la tarjeta cuenta hasta que se paga.
 - **Historial de patrimonio**: se calcula con los saldos y valores capturados hasta el cierre de cada mes, con el último tipo de cambio.
 - **Ganancia de inversión**: posiciones, ventas y dividendos menos comisiones. Los depósitos no cuentan.

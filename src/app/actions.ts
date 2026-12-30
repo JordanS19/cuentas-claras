@@ -181,16 +181,16 @@ export async function removeBudgetAction(f: FormData): Promise<Result> { return 
 export async function dismissAlertAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.dismissAlert(c, id(f, "categoryId"), Number(text(f, "threshold"))); return "Aviso cerrado"; }); }
 
 /* ---------- Cuentas ---------- */
-const debtRate = (f: FormData) => (text(f, "annualRate").trim() ? parsePercent(f.get("annualRate"), "La tasa de interés", 500) : null);
+const annualRate = (f: FormData) => (text(f, "annualRate").trim() ? parsePercent(f.get("annualRate"), "La tasa anual", 500) : null);
 const CURRENCIES = ["MXN", "USD", "EUR"] as const;
 export async function createAccountAction(f: FormData): Promise<Result> {
   return run(async (c) => {
     const type = pick(f, "type", Object.keys(accounts.ACCOUNT_TYPES) as accounts.AccountType[]);
-    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }), annualRate: accounts.isDebt(type) ? debtRate(f) : null });
+    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }), annualRate: annualRate(f) });
     return "Cuenta agregada";
   });
 }
-export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution"), annualRate: debtRate(f) }); return "Cambios guardados"; }); }
+export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution"), annualRate: annualRate(f) }); return "Cambios guardados"; }); }
 export async function captureBalanceAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.captureBalance(c, id(f), parseMoney(f.get("balance"), { label: "El saldo", allowZero: true, allowNegative: true })); return "Saldo actualizado"; }); }
 export async function archiveAccountAction(f: FormData): Promise<Result> { return run(async (c) => { const a = text(f, "archived") === "true"; await accounts.setAccountArchived(c, id(f), a); return a ? "Cuenta archivada" : "Cuenta reactivada"; }); }
 export async function setRateAction(f: FormData): Promise<Result> {
@@ -206,6 +206,12 @@ const units = (f: FormData) => { const v = text(f, "units").replace(/,/g, ""); r
 const cents = (f: FormData, k: string, label: string) => parseMoney(f.get(k), { label, allowZero: true });
 export async function addPositionAction(f: FormData): Promise<Result> {
   return run(async (c) => { await investments.addPosition(c, id(f, "accountId"), { instrument: text(f, "instrument"), units: units(f), cost: cents(f, "cost", "El costo"), value: cents(f, "value", "El valor actual"), payFromCash: f.get("payFromCash") === "on" }); return "Posición agregada"; });
+}
+export async function makeAvailableAction(f: FormData): Promise<Result> {
+  const key = text(f, "id");
+  const r = await run(async (c) => { const type = pick(f, "type", ["debito", "ahorro"] as const), rate = annualRate(f); await files.safetyCopy(c.db, c.userId, "convertir"); await investments.makeAvailable(c, uuid(key), type, rate); return "Ahora cuenta como disponible"; });
+  if (r.ok) redirect(`/cuentas/${key}`);
+  return r;
 }
 export async function editPositionAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.editPosition(c, id(f), { instrument: text(f, "instrument"), units: units(f), cost: cents(f, "cost", "El costo") }); return "Cambios guardados"; }); }
 export async function captureValueAction(f: FormData): Promise<Result> { return run(async (c) => { await investments.captureValue(c, id(f), cents(f, "value", "El valor")); return "Valor actualizado"; }); }

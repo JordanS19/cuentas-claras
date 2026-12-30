@@ -63,11 +63,12 @@ export function ActionForm({ action, children, submit = "Guardar", className = "
 export function ActionButton({ action, fields, children, confirm, className = "link", label }: { action: Action; fields: Record<string, string>; children: ReactNode; confirm?: string; className?: string; label?: string }) {
   const [pending, start] = useTransition();
   return (
-    <button type="button" className={className} disabled={pending} aria-label={label} onClick={() => {
+    <button type="button" className={className} disabled={pending} aria-label={label} onClick={(e) => {
       if (confirm && !window.confirm(confirm)) return;
       const f = new FormData();
       for (const [k, v] of Object.entries(fields)) f.set(k, v);
-      start(async () => { const r = await action(f); if (r) announce(r); });
+      const dialog = e.currentTarget.closest("dialog");
+      start(async () => { const r = await action(f); if (!r) return; if (r.ok) dialog?.close(); announce(r); });
     }}>{children}</button>
   );
 }
@@ -82,7 +83,7 @@ export function Modal({ trigger, title, children, className = "button", label }:
       <button type="button" className={className} aria-label={label} onClick={() => setOpen(true)}>{trigger}</button>
       {open && (
         <dialog ref={ref} aria-labelledby={titleId} onClose={() => setOpen(false)}>
-          <header><h2 id={titleId}>{title}</h2><button type="button" className="close" aria-label="Cerrar" onClick={() => ref.current?.close()}>×</button></header>
+          <header><h2 id={titleId}>{title}</h2><button type="button" className="link" onClick={() => ref.current?.close()}>Cancelar</button></header>
           {children}
         </dialog>
       )}
@@ -91,18 +92,20 @@ export function Modal({ trigger, title, children, className = "button", label }:
 }
 
 const LINKS = [["/", "Inicio"], ["/movimientos", "Movimientos"], ["/cuentas", "Cuentas"], ["/presupuestos", "Presupuestos"], ["/metas", "Metas"], ["/inversiones", "Inversiones"], ["/calculadora", "Calculadora de neto"], ["/ajustes", "Ajustes"]] as const;
-export function Nav() {
+const BOTTOM = ["/", "/movimientos", "/cuentas", "/metas"];
+function useActive() {
   const path = usePathname();
-  const menu = useRef<HTMLDetailsElement>(null);
-  useEffect(() => { if (menu.current) menu.current.open = false; }, [path]);
-  const active = (href: string) => (href === "/" ? path === "/" : path.startsWith(href)) ? ("page" as const) : undefined;
-  const items = LINKS.map(([href, label]) => <Link key={href} href={href} aria-current={active(href)}>{label}</Link>);
-  return (
-    <>
-      <nav className="nav-wide" aria-label="Principal">{items}</nav>
-      <details className="nav-small" ref={menu}><summary>Menú</summary><nav aria-label="Principal">{items}</nav></details>
-    </>
-  );
+  return (href: string) => (href === "/" ? path === "/" : path.startsWith(href) || (href === "/movimientos" && path === "/programados"));
+}
+export function Tabs() {
+  const active = useActive();
+  return <nav className="tabs" aria-label="Principal">{LINKS.map(([href, label]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}>{label}</Link>)}</nav>;
+}
+/** Barra inferior para celular; lo que no cabe vive en /menu. */
+export function BottomNav() {
+  const active = useActive();
+  const inMenu = !BOTTOM.some(active);
+  return <nav className="bottom" aria-label="Principal">{LINKS.filter(([href]) => BOTTOM.includes(href)).map(([href, label]) => <Link key={href} href={href} aria-current={active(href) ? "page" : undefined}>{label}</Link>)}<Link href="/menu" aria-current={inMenu ? "page" : undefined}>Menú</Link></nav>;
 }
 
 export function TimeZoneField() {

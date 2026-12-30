@@ -1,26 +1,28 @@
 import Link from "next/link";
-import { removeBudgetAction, setBudgetAction } from "@/app/actions";
-import { BudgetLine } from "@/components/bits";
-import { ActionButton, ActionForm, Modal } from "@/components/ui";
-import { addMonths, formatMonth, isISODate, monthStart } from "@/domain/dates";
-import { centsToInput, formatMoney } from "@/domain/money";
-import { listBudgets } from "@/server/services/budgets";
+import { removeBudgetAction } from "@/app/actions";
+import { Meter, Title, Tube } from "@/components/bits";
+import { BudgetForm } from "@/components/budget-form";
+import { ActionButton, Modal } from "@/components/ui";
+import { addDays, addMonths, formatMonth, isISODate, monthStart } from "@/domain/dates";
+import { formatMoney } from "@/domain/money";
+import { listBudgets, spendingWithoutBudget } from "@/server/services/budgets";
 import { getFormOptions, requireCtx } from "@/server/session";
 export const metadata = { title: "Presupuestos" };
 export default async function Page({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const ctx = await requireCtx(), now = monthStart(ctx.today), { mes } = await searchParams;
-  const month = typeof mes === "string" && isISODate(`${mes}-01`) && `${mes}-01` <= now ? `${mes}-01` : now, editable = month === now;
-  const [budgets, options] = await Promise.all([listBudgets(ctx, month), getFormOptions()]);
-  const free = options.categories.filter((c) => c.type === "gasto" && !budgets.some((b) => b.categoryId === c.id));
-  const spent = budgets.reduce((s, b) => s + b.spent, 0), limit = budgets.reduce((s, b) => s + b.limit, 0);
-  const link = (m: string) => `/presupuestos?mes=${m.slice(0, 7)}`;
+  const month = typeof mes === "string" && isISODate(`${mes}-01`) && `${mes}-01` <= now ? `${mes}-01` : now, open = month === now;
+  const [budgets, options, loose] = await Promise.all([listBudgets(ctx, month), getFormOptions(), spendingWithoutBudget(ctx, month)]);
+  const spent = budgets.reduce((s, b) => s + b.spent, 0), limit = budgets.reduce((s, b) => s + b.limit, 0), left = limit - spent;
+  const link = (m: string) => `/presupuestos?mes=${m.slice(0, 7)}`, detail = (id: string) => `/movimientos?categoria=${id}&desde=${month}&hasta=${addDays(addMonths(month, 1), -1)}`;
   return (
-    <><div className="head page"><h1>Presupuestos</h1>{editable && free.length > 0 && <Modal trigger="Agregar presupuesto" title="Agregar presupuesto"><ActionForm action={setBudgetAction} submit="Guardar presupuesto"><label>Categoría<select name="categoryId" required><option value="">Elige una categoría</option>{free.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label className="amount">Límite al mes<input name="limit" inputMode="decimal" placeholder="0.00" required /></label><p className="hint">Se repite cada mes. Lo que no uses no se acumula.</p></ActionForm></Modal>}</div>
-      <nav className="inline pager" aria-label="Mes"><Link href={link(addMonths(month, -1))}>Mes anterior</Link><strong>{formatMonth(month)}</strong>{!editable && <Link href={link(addMonths(month, 1))}>Mes siguiente</Link>}</nav>
-      {budgets.length ? <><ul className="rows">{budgets.map((b) => <li key={b.categoryId}><BudgetLine b={b} /><div className="actions">
-        <Link className="link" href={`/movimientos?categoria=${b.categoryId}&desde=${month}&hasta=${addMonths(month, 1) > ctx.today && editable ? ctx.today : `${month.slice(0, 7)}-${new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7), 0)).getUTCDate()}`}`}>Ver gastos</Link>
-        {editable && <><Modal trigger="Editar" title={`Presupuesto de ${b.name}`} className="link" label={`Editar presupuesto de ${b.name}`}><ActionForm action={setBudgetAction} submit="Guardar límite"><input type="hidden" name="categoryId" value={b.categoryId} /><label className="amount">Límite al mes<input name="limit" inputMode="decimal" required autoFocus defaultValue={centsToInput(b.limit)} /></label><p className="hint">Aplica desde este mes. Los meses anteriores conservan su límite.</p></ActionForm></Modal><ActionButton action={removeBudgetAction} fields={{ categoryId: b.categoryId }} label={`Quitar presupuesto de ${b.name}`}>Quitar</ActionButton></>}</div></li>)}</ul>
-        <p className="split sum"><span>Total</span><span className="num">{formatMoney(spent)} de {formatMoney(limit)}</span></p></>
-        : <p className="empty">{editable ? "Pon un límite mensual a las categorías que quieras cuidar. Te avisamos al llegar al 80% y al 100%, sin bloquear ningún gasto." : "Ese mes no tuvo presupuestos."}</p>}</>
+    <>
+      <Title title="Presupuestos" actions={open && <Modal trigger="Crear presupuesto" title="Crear presupuesto"><BudgetForm options={options} taken={budgets.map((b) => b.categoryId)} /></Modal>}>Tú pones el límite. Te avisamos al 80% y al 100%, y nunca bloqueamos un gasto.</Title>
+      <section className="tile lilac"><div className="head"><div><h2>{formatMonth(month)}</h2>{budgets.length ? <><p className="big">{left < 0 ? `Te pasaste por ${formatMoney(-left)}` : `${open ? "Te quedan" : "Te sobraron"} ${formatMoney(left)}`}</p><span>Gastaste <span className="num">{formatMoney(spent)}</span> de <span className="num">{formatMoney(limit)}</span></span></> : <p>{open ? "Pon un límite mensual a lo que quieras cuidar." : "Ese mes no tuvo presupuestos."}</p>}</div>
+        <nav className="inline" aria-label="Mes"><Link className="button quiet" href={link(addMonths(month, -1))}>{formatMonth(addMonths(month, -1)).split(" ")[0]}</Link>{!open && <Link className="button quiet" href={link(addMonths(month, 1))}>{formatMonth(addMonths(month, 1)).split(" ")[0]}</Link>}</nav></div>
+        {budgets.length > 0 && <Meter percent={(spent / limit) * 100} label="Total usado" tone={left < 0 ? "thick over" : "thick"} />}</section>
+      {budgets.length > 0 && <div className="cards">{budgets.map((b) => <section key={b.categoryId} className="bcard"><Tube b={b} /><div><div><h2>{b.name}</h2><p className={`rest ${b.remaining < 0 ? "hot" : ""}`}>{b.remaining < 0 ? `${formatMoney(-b.remaining)} de más` : `${open ? "Quedan" : "Sobraron"} ${formatMoney(b.remaining)}`}</p><span className="muted">{formatMoney(b.spent)} de {formatMoney(b.limit)}</span></div>
+        <div className="actions"><Link className="link" href={detail(b.categoryId)}>Ver gastos</Link>{open && <><Modal trigger="Cambiar límite" title={`Límite de ${b.name}`} className="link" label={`Cambiar límite de ${b.name}`}><BudgetForm category={b.categoryId} limit={b.limit} /></Modal><ActionButton action={removeBudgetAction} fields={{ categoryId: b.categoryId }} label={`Quitar presupuesto de ${b.name}`}>Quitar</ActionButton></>}</div></div></section>)}</div>}
+      {loose.length > 0 && <section className="tile dark"><h2>Sin límite {open ? "este mes" : "ese mes"}</h2><ul className="rows">{loose.map((c) => <li key={c.categoryId}><div className="grow"><Link href={detail(c.categoryId)}><strong>{c.name}</strong></Link><span className="muted">Gastaste {formatMoney(c.spent)}</span></div>{open && <Modal trigger="Poner límite" title={`Límite de ${c.name}`} className="button quiet" label={`Poner límite a ${c.name}`}><BudgetForm category={c.categoryId} /></Modal>}</li>)}</ul></section>}
+    </>
   );
 }

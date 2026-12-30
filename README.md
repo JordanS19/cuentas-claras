@@ -2,8 +2,6 @@
 
 App web de finanzas personales para México. Esta primera versión corre completa en tu computadora: sin Docker, sin base de datos que instalar y sin conexión a bancos.
 
-«Cuentas Claras» es un nombre provisional.
-
 ## Correrla
 
 Necesitas [Node.js](https://nodejs.org) 20.9 o posterior.
@@ -26,6 +24,18 @@ Abre http://localhost:3000, crea una cuenta y agrega tu dinero actual, o elige *
 - **Corre una sola instancia a la vez**: dos procesos sobre la misma carpeta pueden dañar la base.
 - **Olvidé mi contraseña**: el enlace aparece en la terminal, porque aún no hay servicio de correo. Si usas otro puerto, define `APP_URL`.
 
+## Actualizarla
+
+Detén la app y corre:
+
+```bash
+git pull
+npm install
+npm run dev
+```
+
+Tus datos no se tocan: `.data/` no está en Git, y los cambios de la base se aplican solos al abrir.
+
 ## Qué incluye
 
 | Módulo | Requerimientos |
@@ -35,6 +45,7 @@ Abre http://localhost:3000, crea una cuenta y agrega tu dinero actual, o elige *
 | Presupuestos | PRE-01 a PRE-08 |
 | Metas, simulador y proyecciones | MET-01 a MET-09 |
 | Cuentas, inversiones y patrimonio | INV-01 a INV-10 |
+| Calendario con proyección de saldo y mapa de cuentas | Ideas nuevas del rediseño |
 
 Fuera de esta versión, a propósito: resúmenes mensuales (RES) y todo el P1.
 
@@ -58,6 +69,8 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 - **Metas**: aportar es un traspaso. Baja la cuenta, sube la meta y el patrimonio queda igual.
 - **Interés**: compuesto mensual con tasa anual *efectiva*, `r = (1 + i)^(1/12) − 1`, y aportaciones a fin de mes. Los escenarios usan ±3 puntos.
 - **Programados**: se registran al abrir la app; si pasaron varias fechas, se ponen al corriente.
+- **Proyección del saldo**: disponible en cuentas más programados y movimientos con fecha futura. Un cargo a la tarjeta cuenta hasta que se paga.
+- **Historial de patrimonio**: se calcula con los saldos y valores capturados hasta el cierre de cada mes, con el último tipo de cambio.
 - **Ganancia de inversión**: posiciones, ventas y dividendos menos comisiones. Los depósitos no cuentan.
 
 ## Actualizar parámetros fiscales

@@ -9,7 +9,7 @@ export function GoalForm({ today, investments = [], goal }: { today: string; inv
   return (
     <ActionForm action={goal ? updateGoalAction : createGoalAction} submit={goal ? "Guardar cambios" : "Crear meta"}>
       {goal && <input type="hidden" name="id" value={goal.id} />}
-      <fieldset className="segments"><legend className="sr">Tipo de meta</legend>{[["ahorro", "Ahorro"], ["inversion", "Inversión"]].map(([v, l]) => <label key={v}><input type="radio" name="kind" value={v} checked={kind === v} onChange={() => setKind(v!)} /><span>{l}</span></label>)}</fieldset>
+      <fieldset className="chips"><legend className="sr">Tipo de meta</legend>{[["ahorro", "Ahorro"], ["inversion", "Inversión"]].map(([v, l]) => <label key={v}><input type="radio" name="kind" value={v} checked={kind === v} onChange={() => setKind(v!)} /><span>{l}</span></label>)}</fieldset>
       <label>Nombre<input name="name" required maxLength={60} autoFocus placeholder="Viaje, enganche, fondo de emergencia" defaultValue={goal?.name} /></label>
       <div className="pair"><label>Monto<input name="target" inputMode="decimal" required placeholder="0.00" defaultValue={goal ? centsToInput(goal.target) : ""} /></label><label>Fecha<input type="date" name="targetDate" required min={today} defaultValue={goal?.targetDate} /></label></div>
       {kind === "inversion" && <label>Tasa anual esperada (%)<input name="annualRate" inputMode="decimal" required defaultValue={goal?.annualRate || ""} placeholder="9" /><small>Tú la defines. Ningún rendimiento está garantizado.</small></label>}

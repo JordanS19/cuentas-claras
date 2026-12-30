@@ -1,32 +1,57 @@
 import Link from "next/link";
-import { archiveAccountAction, captureBalanceAction, setRateAction } from "@/app/actions";
+import { archiveAccountAction, setRateAction } from "@/app/actions";
 import { AccountForm } from "@/components/account-form";
-import { AsOf } from "@/components/bits";
+import { AsOf, Title } from "@/components/bits";
+import { debtChoices, sourceChoices } from "@/components/choices";
+import { MovementForm } from "@/components/movement-form";
+import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
-import { centsToInput, formatMoney } from "@/domain/money";
+import { formatMoney, formatPercent } from "@/domain/money";
+import { groupedTreemap } from "@/domain/treemap";
 import { ACCOUNT_TYPES, type Account, isDebt, listAccounts, listRates, netWorth } from "@/server/services/accounts";
-import { requireCtx } from "@/server/session";
+import { listInvestments } from "@/server/services/investments";
+import { getFormOptions, getGoals, requireCtx } from "@/server/session";
 export const metadata = { title: "Cuentas" };
-export default async function Page() {
-  const ctx = await requireCtx(), all = await listAccounts(ctx, true), active = all.filter((a) => !a.archived);
-  const [worth, rates] = await Promise.all([netWorth(ctx, active), listRates(ctx)]);
+
+interface Tile { name: string; detail: string; cents: number; href: string; bg: string; dark: boolean }
+const TONES = { invertido: [["#5b3fb0", true], ["#6f53c4", true], ["#c9b6ff", false], ["#7f64d1", true]], metas: [["#3a2c5e", true], ["#4b3b75", true], ["#574586", true]], disponible: [["#ffb38a", false], ["#ffd3bb", false], ["#ffc3a3", false]] } as const;
+
+export default async function Page({ searchParams }: { searchParams: Promise<{ vista?: string }> }) {
+  const list = (await searchParams).vista === "lista", ctx = await requireCtx(), all = await listAccounts(ctx, true), active = all.filter((a) => !a.archived);
+  const [worth, rates, goals, investments, options] = await Promise.all([netWorth(ctx, active), listRates(ctx), getGoals(), listInvestments(ctx, active), getFormOptions()]);
+  const have = worth.liquid + worth.goals + worth.investments, own = active.filter((a) => ["debito", "efectivo", "ahorro"].includes(a.type)), debts = active.filter((a) => isDebt(a.type)), old = all.filter((a) => a.archived);
   const foreign = [...new Set(active.map((a) => a.currency))].filter((c) => c !== "MXN");
+  const tone = (g: keyof typeof TONES, tiles: Omit<Tile, "bg" | "dark">[]) => tiles.sort((a, b) => b.cents - a.cents).map((t, i) => { const [bg, dark] = TONES[g][i % TONES[g].length]!; return { item: { ...t, bg, dark } satisfies Tile, value: t.cents }; });
+  const groups = [
+    tone("invertido", investments.flatMap((a) => { const k = a.value && a.valueMxn ? a.valueMxn / a.value : 0, href = `/inversiones/${a.id}`; return [...a.openPositions.map((p) => ({ name: p.instrument, detail: a.name, cents: Math.round(p.value * k), href })), { name: a.openPositions.length ? "Sin invertir" : a.name, detail: a.openPositions.length ? a.name : "Inversión", cents: Math.round(a.cash * k), href }]; })),
+    tone("metas", goals.filter((g) => !g.linkedAccountId).map((g) => ({ name: g.name, detail: `Llevas ${formatPercent(g.percent, 0)}`, cents: g.initialInAccount ? g.balance - g.initial : g.balance, href: `/metas/${g.id}` }))),
+    tone("disponible", own.map((a) => ({ name: a.name, detail: a.institution || ACCOUNT_TYPES[a.type], cents: a.valueMxn ?? 0, href: `/cuentas/${a.id}` }))),
+  ];
+  const map = (ratio: number, cls: string) => <div className={`map ${cls}`}>{groupedTreemap(groups, ratio).map(({ item: t, ...b }) => <div key={t.href + t.name} className="block" style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}><Link href={t.href} title={`${t.name}: ${formatMoney(t.cents)}`} aria-label={`${t.name}, ${t.detail}, ${formatMoney(t.cents)}`} style={{ "--bg": t.bg, "--ink": t.dark ? "#ffffff" : "#241a3d" } as React.CSSProperties}><span><span className="n">{t.name}</span><span className="s">{t.detail}</span></span><span className="v num">{formatMoney(t.cents)}</span></Link></div>)}</div>;
+  const pay = debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sourceChoices(active)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>;
   const row = (a: Account) => (
     <li key={a.id}>
       <div className="grow"><Link href={a.type === "inversion" ? `/inversiones/${a.id}` : `/cuentas/${a.id}`}><strong>{a.name}</strong></Link><small>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}</small></div>
-      <div className="end"><span className="num">{formatMoney(isDebt(a.type) ? -a.value : a.value, a.currency)}</span>{a.currency !== "MXN" && a.valueMxn !== null && <small className="num">{formatMoney(a.valueMxn)} en pesos</small>}<AsOf date={a.asOf} stale={a.stale} /></div>
-      <div className="actions">{a.type === "inversion" ? <Link className="link" href={`/inversiones/${a.id}`}>Ver portafolio</Link> : <Modal trigger="Actualizar saldo" title={`Saldo de ${a.name}`} className="link" label={`Actualizar saldo de ${a.name}`}>
-        <ActionForm action={captureBalanceAction} submit="Actualizar saldo"><input type="hidden" name="id" value={a.id} /><label className="amount">{isDebt(a.type) ? "Cuánto debes hoy" : "Saldo de hoy"}<input name="balance" inputMode="decimal" required autoFocus defaultValue={centsToInput(isDebt(a.type) ? -a.cash : a.cash)} /></label><p className="hint">El saldo anterior queda en el historial. A partir de ahora, los movimientos nuevos se suman a este saldo.</p></ActionForm></Modal>}</div>
+      <div className="end"><strong className="num">{formatMoney(isDebt(a.type) ? -a.value : a.value, a.currency)}</strong>{a.currency !== "MXN" && a.valueMxn !== null && <small className="num">{formatMoney(a.valueMxn)} en pesos</small>}<AsOf date={a.asOf} stale={a.stale} /></div>
+      {a.type === "inversion" ? <Link className="button quiet" href={`/inversiones/${a.id}`}>Ver</Link> : <Modal trigger="Actualizar" title={`Saldo de ${a.name}`} className="button quiet" label={`Actualizar saldo de ${a.name}`}><CaptureForm kind="saldo" options={[{ id: a.id, name: a.name, cents: isDebt(a.type) ? -a.cash : a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>}
     </li>
   );
-  const own = active.filter((a) => ["debito", "efectivo", "ahorro"].includes(a.type)), inv = active.filter((a) => a.type === "inversion"), debts = active.filter((a) => isDebt(a.type)), old = all.filter((a) => a.archived);
-  const group = (title: string, list: Account[], total: number) => list.length > 0 && <section><h2>{title}</h2><ul className="rows">{list.map(row)}</ul><p className="split sum"><span>Total en pesos</span><span className="num">{formatMoney(total)}</span></p></section>;
+  const group = (title: string, items: Account[], total: number, extra?: React.ReactNode) => items.length > 0 && <section className="tile" style={{ flex: "1 1 24rem" }}><div className="split"><h2>{title}</h2><strong className="num" style={{ fontSize: "1.0625rem" }}>{formatMoney(total)}</strong></div><ul className="rows">{items.map(row)}</ul>{extra}</section>;
   return (
-    <><div className="head page"><h1>Cuentas</h1><Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal></div>
-      {active.length === 0 && <p className="empty">Agrega el dinero que tienes hoy: débito, efectivo, inversiones y también lo que debes.</p>}
-      {group("Dinero disponible", own, worth.liquid)}{group("Inversiones", inv, worth.investments)}{group("Deudas", debts, -worth.debts)}
-      {foreign.length > 0 && <section id="cambio"><h2>Tipo de cambio</h2><ul className="rows">{foreign.map((c) => { const r = rates.find((x) => x.currency === c); return <li key={c}><div className="grow"><strong>1 {c}</strong>{r ? <AsOf date={r.as_of} stale={r.stale} /> : <small className="negative">Sin capturar: estas cuentas no se suman al patrimonio</small>}</div><div className="end">{r && <span className="num">${r.rate.toLocaleString("es-MX", { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</span>}</div>
-        <div className="actions"><Modal trigger={r ? "Actualizar" : "Capturar"} title={`Tipo de cambio de ${c}`} className="link"><ActionForm action={setRateAction} submit="Guardar tipo de cambio"><input type="hidden" name="currency" value={c} /><label className="amount">Pesos por 1 {c}<input name="rate" inputMode="decimal" required autoFocus defaultValue={r?.rate} /></label></ActionForm></Modal></div></li>; })}</ul></section>}
-      {old.length > 0 && <details><summary>Archivadas</summary><ul className="rows">{old.map((a) => <li key={a.id}><div className="grow"><strong>{a.name}</strong></div><ActionButton action={archiveAccountAction} fields={{ id: a.id, archived: "false" }}>Reactivar</ActionButton></li>)}</ul></details>}</>
+    <>
+      <Title title="Cuentas" actions={<>{active.length > 1 && <Modal trigger="Mover dinero" title="Mover dinero" className="button quiet"><MovementForm options={options} type="traspaso" /></Modal>}<Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal></>}>Tienes {formatMoney(have)}{worth.debts < 0 ? ` y debes ${formatMoney(-worth.debts)}` : ""}.</Title>
+      {worth.missingRates.length > 0 && <p className="note warn">Falta el tipo de cambio de {worth.missingRates.join(" y ")}: esas cuentas no se suman. <Link href="/cuentas?vista=lista#cambio">Capturarlo</Link></p>}
+      {active.length === 0 ? <p className="empty">Agrega el dinero que tienes hoy: débito, efectivo, inversiones y también lo que debes.</p> : <>
+        <nav className="inline" aria-label="Vista"><Link className="chip" href="/cuentas" aria-current={list ? undefined : "true"}>Mapa</Link><Link className="chip" href="/cuentas?vista=lista" aria-current={list ? "true" : undefined}>Lista</Link></nav>
+        {!list ? <>
+          <p>Cada bloque mide lo que pesa. Toca uno para ver su detalle.</p>
+          {map(2.1, "wide-map")}{map(0.5, "tall")}
+          <div className="key">{([["Invertido", worth.investments, "#6f53c4"], ["En metas", worth.goals, "#574586"], ["Disponible", worth.liquid, "#ffb38a"]] as const).filter((x) => x[1] > 0).map(([n, v, c]) => <span key={n}><i style={{ background: c }} />{n}, {formatPercent((v / have) * 100, 0)}</span>)}</div>
+          {debts.length > 0 && <section className="tile"><div className="head"><span><strong>Debes {formatMoney(-worth.debts)}</strong><br /><span className="muted">{debts.map((d) => d.name).join(", ")}</span></span>{pay}</div></section>}
+        </> : <div className="mosaic" style={{ alignItems: "flex-start" }}>{group("Disponible", own, worth.liquid)}{group("Inversiones", active.filter((a) => a.type === "inversion"), worth.investments)}{group("Deudas", debts, -worth.debts, pay && <div>{pay}</div>)}
+          {foreign.length > 0 && <section id="cambio" className="tile" style={{ flex: "1 1 24rem" }}><h2>Tipo de cambio</h2><ul className="rows">{foreign.map((c) => { const r = rates.find((x) => x.currency === c); return <li key={c}><div className="grow"><strong>1 {c}</strong>{r ? <AsOf date={r.as_of} stale={r.stale} /> : <small>Sin capturar</small>}</div>{r && <strong className="num">${r.rate}</strong>}<Modal trigger={r ? "Actualizar" : "Capturar"} title={`Tipo de cambio de ${c}`} className="button quiet"><ActionForm action={setRateAction} submit="Guardar tipo de cambio"><input type="hidden" name="currency" value={c} /><label className="amount">Pesos por 1 {c}<input name="rate" inputMode="decimal" required autoFocus defaultValue={r?.rate} /></label></ActionForm></Modal></li>; })}</ul></section>}</div>}
+      </>}
+      {old.length > 0 && <details><summary>Cuentas archivadas</summary><ul className="rows">{old.map((a) => <li key={a.id}><strong className="grow">{a.name}</strong><ActionButton action={archiveAccountAction} fields={{ id: a.id, archived: "false" }}>Reactivar</ActionButton></li>)}</ul></details>}
+    </>
   );
 }

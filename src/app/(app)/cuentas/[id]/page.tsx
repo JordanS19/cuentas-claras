@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { archiveAccountAction, renameAccountAction } from "@/app/actions";
 import { AsOf } from "@/components/bits";
 import { MovementList } from "@/components/movement-list";
+import { CaptureForm } from "@/components/quick-forms";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
 import { formatDate } from "@/domain/dates";
 import { formatMoney } from "@/domain/money";
@@ -17,8 +18,9 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const sign = isDebt(a.type) ? -1 : 1;
   const [history, items, options] = await Promise.all([balanceHistory(ctx, id), listMovements(ctx, { accountId: id }, 30), getFormOptions()]);
   return (
-    <><p><Link href="/cuentas">Cuentas</Link></p>
-      <div className="head page"><div><h1>{a.name}</h1><p>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}</p></div><div className="inline">
+    <><Link className="back" href="/cuentas">Volver a Cuentas</Link>
+      <div className="title"><div><h1>{a.name}</h1><p>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}</p></div><div className="inline">
+        <Modal trigger="Actualizar saldo" title={`Saldo de ${a.name}`}><CaptureForm kind="saldo" options={[{ id, name: a.name, cents: sign * a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>
         <Modal trigger="Editar" title="Editar cuenta" className="button quiet"><ActionForm action={renameAccountAction} submit="Guardar cambios"><input type="hidden" name="id" value={id} /><label>Nombre<input name="name" required maxLength={60} defaultValue={a.name} /></label><label>Institución<input name="institution" maxLength={60} defaultValue={a.institution} /></label></ActionForm></Modal>
         <ActionButton className="button quiet" action={archiveAccountAction} fields={{ id, archived: String(!a.archived) }}>{a.archived ? "Reactivar" : "Archivar"}</ActionButton></div></div>
       <p className="figure num">{isDebt(a.type) ? "Debes " : ""}{formatMoney(sign * a.value, a.currency)}</p><AsOf date={a.asOf} stale={a.stale} />

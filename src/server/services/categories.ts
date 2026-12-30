@@ -7,10 +7,10 @@ export interface Category { id: string; name: string; type: CategoryType; color:
 const g = (name: string, color: string) => ({ name, color, type: "gasto" as const });
 const i = (name: string, color: string) => ({ name, color, type: "ingreso" as const });
 export const DEFAULT_CATEGORIES = [
-  g("Vivienda", "#3E5C9A"), g("Supermercado", "#2F7D5B"), g("Restaurantes", "#C2542D"), g("Transporte", "#8A6A1F"),
-  g("Servicios", "#2B7A8C"), g("Salud", "#B0185E"), g("Educación", "#6A4BA3"), g("Entretenimiento", "#C0392B"),
-  g("Suscripciones", "#4B6B2F"), g("Ropa", "#9A4C8B"), g("Deudas", "#6B4E3D"), g("Otros", "#6A6675"),
-  i("Sueldo", "#1F7A4D"), i("Freelance", "#2B7A8C"), i("Otros ingresos", "#6A6675"),
+  g("Vivienda", "#8F74DD"), g("Supermercado", "#C9B6FF"), g("Restaurantes", "#FFB38A"), g("Transporte", "#FFD3BB"),
+  g("Servicios", "#7FB4E8"), g("Salud", "#F08FB0"), g("Educación", "#A9D6B8"), g("Entretenimiento", "#FF8F6B"),
+  g("Suscripciones", "#B59CF2"), g("Ropa", "#E7A6E0"), g("Deudas", "#D9A066"), g("Otros", "#A79FC2"),
+  i("Sueldo", "#FFB38A"), i("Freelance", "#C9B6FF"), i("Otros ingresos", "#A79FC2"),
 ];
 
 export function listCategories({ db, userId }: Ctx, includeArchived = false) {

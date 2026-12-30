@@ -58,3 +58,13 @@ export function pendingAlerts({ db, userId, today }: Ctx) {
 export async function dismissAlert({ db, userId, today }: Ctx, categoryId: string, threshold: number) {
   await db.query("update budget_alerts set dismissed_at=now() where user_id=$1 and category_id=$2 and month=$3 and threshold=$4", [userId, categoryId, monthStart(today), threshold]);
 }
+
+/** Categorías con gasto en el mes que no tienen límite. */
+export function spendingWithoutBudget({ db, userId }: Ctx, month: ISODate) {
+  const start = monthStart(month);
+  return db.query<{ categoryId: string; name: string; spent: number }>(
+    `select c.id as "categoryId", c.name, sum(m.amount_cents)::bigint as spent from movements m join categories c on c.id=m.category_id
+      where m.user_id=$1 and m.deleted_at is null and m.type='gasto' and m.date >= $2 and m.date < $3
+        and not exists (select 1 from budgets b where b.category_id=c.id and b.start_month <= $2 and (b.end_month is null or b.end_month >= $2))
+      group by c.id order by spent desc`, [userId, start, addMonths(start, 1)]);
+}

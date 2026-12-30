@@ -6,6 +6,7 @@ import * as auth from "@/server/services/auth";
 import * as bud from "@/server/services/budgets";
 import * as cats from "@/server/services/categories";
 import { loadDemo } from "@/server/services/demo";
+import { forecast, lowestPoint } from "@/server/services/forecast";
 import * as goals from "@/server/services/goals";
 import * as inv from "@/server/services/investments";
 import * as mov from "@/server/services/movements";
@@ -190,6 +191,36 @@ describe("inversiones", () => {
   });
 });
 
+describe("hacia adelante y hacia atrás", () => {
+  it("proyecta el disponible; la tarjeta solo cuenta al pagarla", async () => {
+    const a = await debit(2_500_000);
+    const t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 900_000 });
+    const g = await cat("Vivienda");
+    const r = (o: object) => rec.createRecurrence(ctx, { type: "gasto", amount: 850_000, categoryId: g, accountId: a, description: "Renta", frequency: "mensual", nextDate: "2027-01-01", ...o });
+    await r({}); await r({ amount: 10_000, accountId: t, description: "Música", nextDate: "2027-01-04" });
+    await r({ type: "ingreso", amount: 1_200_000, categoryId: await cat("Sueldo"), description: "Quincena", frequency: "quincenal", nextDate: "2027-01-15" });
+    await mov.createMovement(ctx, { type: "traspaso", amount: 900_000, date: "2027-01-08", accountId: a, toAccountId: t });
+    const f = await forecast(ctx, "2027-01-31");
+    expect(f.items.map((i) => [i.date, i.amount])).toEqual([["2027-01-01", -850_000], ["2027-01-04", -10_000], ["2027-01-08", -900_000], ["2027-01-15", 1_200_000], ["2027-01-31", 1_200_000]]);
+    expect([f.balanceOn("2027-01-04"), f.balanceOn("2027-01-08"), f.balanceOn("2027-01-31")]).toEqual([1_650_000, 750_000, 3_150_000]);
+    expect(lowestPoint(f)).toEqual({ date: "2027-01-08", balance: 750_000 });
+  });
+  it("reconstruye el patrimonio de meses anteriores", async () => {
+    const old = { ...ctx, today: "2026-10-20" };
+    const a = await debit(100_000, old);
+    await mov.createMovement(old, { type: "ingreso", amount: 50_000, date: "2026-11-10", categoryId: await cat("Sueldo"), accountId: a });
+    const i = await acc.createAccount({ ...ctx, today: "2026-11-15" }, { name: "I", institution: "", type: "inversion", currency: "MXN", balance: 0 });
+    await inv.addPosition({ ...ctx, today: "2026-11-15" }, i, { instrument: "F", units: 1, cost: 10_000, value: 10_000, payFromCash: false });
+    await inv.captureValue(ctx, (await inv.listInvestments(ctx))[0]!.openPositions[0]!.id, 30_000);
+    expect(await acc.netWorthHistory(ctx)).toEqual([{ date: "2026-10-31", total: 100_000 }, { date: "2026-11-30", total: 160_000 }, { date: TODAY, total: 180_000 }]);
+  });
+  it("lista el gasto sin límite", async () => {
+    await bud.setBudget(ctx, await cat("Ropa"), 1_000);
+    for (const n of ["Ropa", "Vivienda"]) await mov.createMovement(ctx, { type: "gasto", amount: 500, date: TODAY, categoryId: await cat(n) });
+    expect((await bud.spendingWithoutBudget(ctx, TODAY)).map((x) => x.name)).toEqual(["Vivienda"]);
+  });
+});
+
 describe("programados", () => {
   it("se registran una sola vez, se ponen al día y se pausan", async () => {
     await rec.createRecurrence(ctx, { type: "gasto", amount: 1_000, categoryId: await cat("Vivienda"), accountId: null, description: "Renta", frequency: "mensual", nextDate: "2026-12-31" });
@@ -251,7 +282,7 @@ describe("acceso y aislamiento", () => {
     const later = { ...ctx, today: "2027-12-01" };
     const t = performance.now();
     const list = await acc.listAccounts(later);
-    await acc.netWorth(later, list); await bud.listBudgets(later, later.today); await goals.listGoals(later, list); await mov.listMovements(later, {}, 8);
+    await acc.netWorth(later, list); await bud.listBudgets(later, later.today); await goals.listGoals(later, list); await mov.listMovements(later, {}, 8); await acc.netWorthHistory(later); await forecast(later, "2027-12-31", list);
     expect(performance.now() - t).toBeLessThan(2_000);
   });
 });

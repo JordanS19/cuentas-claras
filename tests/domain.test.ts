@@ -4,6 +4,7 @@ import { addMonths, fullMonthsBetween, nextOccurrence, todayIn } from "@/domain/
 import { futureValue, goalProgress, monthsToReach, project, requiredContribution } from "@/domain/growth";
 import { formatCompact, formatMoney, formatPercent, parseMoney } from "@/domain/money";
 import { type NetInput, MIN_BENEFITS, applyBrackets, calculateNet } from "@/domain/tax";
+import { groupedTreemap } from "@/domain/treemap";
 import { fiscalFileSchema, periodFor, periodsOf } from "@/domain/tax-params";
 
 const periods = periodsOf(fiscalFileSchema.parse(JSON.parse(fs.readFileSync("config/parametros-fiscales.json", "utf8"))));
@@ -98,6 +99,20 @@ describe("metas y crecimiento", () => {
     expect(goalProgress(plan, 500_000, 0, "2027-02-01").status).toBe("vencida");
     expect(goalProgress(plan, 1_200_000, 0, "2026-07-01").status).toBe("completa");
     expect(goalProgress(plan, 600_000, 100_000, "2026-07-01").estimatedDate).toBe("2027-01-01");
+  });
+});
+
+describe("mapa de cuentas", () => {
+  it("cada área es proporcional y no se encima", () => {
+    const g = [[["f", 5376], ["c", 2471], ["e", 1564]], [["em", 3100], ["v", 2250]], [["n", 1842], ["nu", 565], ["cash", 120], ["cero", 0], ["neg", -50]]].map((x) => x.map(([item, value]) => ({ item: String(item), value: Number(value) })));
+    const total = 17_288;
+    for (const ratio of [2.2, 0.6]) {
+      const b = groupedTreemap(g, ratio);
+      expect(b).toHaveLength(8);
+      for (const x of b) expect(x.w * x.h).toBeCloseTo((g.flat().find((i) => i.item === x.item)!.value / total) * 10_000, 6);
+      b.forEach((p, i) => b.slice(i + 1).forEach((q) => expect(Math.min(p.x + p.w, q.x + q.w) - Math.max(p.x, q.x) > 1e-6 && Math.min(p.y + p.h, q.y + q.h) - Math.max(p.y, q.y) > 1e-6).toBe(false)));
+    }
+    expect(groupedTreemap([[], []], 1)).toEqual([]);
   });
 });
 

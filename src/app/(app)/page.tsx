@@ -1,49 +1,64 @@
 import Link from "next/link";
 import { demoAction } from "@/app/actions";
 import { AccountForm } from "@/components/account-form";
-import { BudgetLine, Meter, STATUS_TONE } from "@/components/bits";
+import { Gain, Ring, Status, Tube, WorthLine, budgetRest } from "@/components/bits";
+import { cashChoices, debtChoices, goalChoices, positionChoices, sourceChoices } from "@/components/choices";
+import { GoalForm } from "@/components/goal-form";
+import { BudgetForm } from "@/components/budget-form";
+import { MovementForm } from "@/components/movement-form";
 import { MovementList } from "@/components/movement-list";
+import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, Modal } from "@/components/ui";
 import { formatDate, formatMonth } from "@/domain/dates";
-import { formatMoney, formatPercent } from "@/domain/money";
-import { netWorth } from "@/server/services/accounts";
+import { formatMoney } from "@/domain/money";
+import { netWorth, netWorthHistory } from "@/server/services/accounts";
 import { listBudgets } from "@/server/services/budgets";
+import { listInvestments } from "@/server/services/investments";
 import { listMovements } from "@/server/services/movements";
 import { getAccounts, getFormOptions, getGoals, requireCtx } from "@/server/session";
 
+const month = (d: string) => formatMonth(d).split(" ")[0]!.toLowerCase();
 export default async function Home() {
-  const ctx = await requireCtx();
-  const accounts = await getAccounts();
-  const [worth, budgets, goals, recent, options] = await Promise.all([netWorth(ctx, accounts), listBudgets(ctx, ctx.today), getGoals(), listMovements(ctx, {}, 6), getFormOptions()]);
+  const ctx = await requireCtx(), accounts = await getAccounts();
+  const [worth, history, budgets, goals, investments, recent, options] = await Promise.all([netWorth(ctx, accounts), netWorthHistory(ctx), listBudgets(ctx, ctx.today), getGoals(), listInvestments(ctx, accounts), listMovements(ctx, { to: ctx.today }, 5), getFormOptions()]);
   if (!accounts.length && !recent.length) return (
-    <section className="welcome"><h1>Empieza con el dinero que tienes hoy</h1>
+    <section className="tile welcome"><h1>Empieza con el dinero que tienes hoy</h1>
       <p>Agrega tu primera cuenta con su saldo actual: débito, efectivo, una tarjeta o una inversión. Desde ahí, cada gasto e ingreso la mantiene al día.</p>
       <div className="inline"><Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal><ActionButton className="button quiet" action={demoAction} fields={{}}>Cargar datos de ejemplo</ActionButton></div></section>
   );
+  const first = history[0], change = first && history.length > 1 ? worth.total - first.total : 0;
+  const debts = accounts.filter((a) => ["tarjeta", "prestamo"].includes(a.type) && a.value < 0), sources = sourceChoices(accounts);
+  const positions = investments.flatMap((a) => a.openPositions.map((p) => ({ ...p, currency: a.currency }))).slice(0, 3);
+  const shares = investments.flatMap((a) => { const k = a.value && a.valueMxn ? a.valueMxn / a.value : 0; return [...a.openPositions.map((p) => p.value * k), a.cash * k]; }).filter((x) => x > 0).sort((a, b) => b - a);
+  const pesoGain = investments.filter((a) => a.currency === "MXN").reduce((s, a) => s + a.gain, 0);
   return (
-    <>
-      <section className="worth" aria-labelledby="hoy">
-        <div><h1 id="hoy">Tu dinero hoy</h1><p>{formatDate(ctx.today, "long")}</p></div>
-        <table><tbody>
-          <tr><th scope="row"><Link href="/cuentas">Disponible en cuentas</Link></th><td className="num">{formatMoney(worth.liquid)}</td></tr>
-          <tr><th scope="row"><Link href="/metas">Apartado en metas</Link></th><td className="num">{formatMoney(worth.goals)}</td></tr>
-          <tr><th scope="row"><Link href="/inversiones">Invertido</Link></th><td className="num">{formatMoney(worth.investments)}</td></tr>
-          <tr><th scope="row"><Link href="/cuentas">Deudas</Link></th><td className="num">{formatMoney(worth.debts)}</td></tr>
-          <tr className="total"><th scope="row">Patrimonio</th><td className="num">{formatMoney(worth.total)}</td></tr>
-        </tbody></table>
-        {worth.missingRates.length > 0 && <p>Falta sumar tus cuentas en {worth.missingRates.join(" y ")}. <Link href="/cuentas#cambio">Captura el tipo de cambio</Link></p>}
-      </section>
-      <div className="columns">
-        <section><div className="head"><h2>Presupuestos de {formatMonth(ctx.today).split(" ")[0]!.toLowerCase()}</h2><Link href="/presupuestos">Ver todos</Link></div>
-          {budgets.length ? <><ul className="rows">{budgets.slice(0, 5).map((b) => <li key={b.categoryId}><BudgetLine b={b} /></li>)}</ul>
-            <p className="split sum"><span>Total</span><span className="num">{formatMoney(budgets.reduce((s, b) => s + b.spent, 0))} de {formatMoney(budgets.reduce((s, b) => s + b.limit, 0))}</span></p></>
-            : <p className="empty">Pon un límite a las categorías que quieras cuidar. <Link href="/presupuestos">Crear presupuesto</Link></p>}</section>
-        <section><div className="head"><h2>Metas</h2><Link href="/metas">Ver todas</Link></div>
-          {goals.length ? <ul className="rows">{goals.slice(0, 4).map((g) => <li key={g.id}><div className="grow"><div className="split"><Link href={`/metas/${g.id}`}><strong>{g.name}</strong></Link><span className="num">{formatMoney(g.balance)} de {formatMoney(g.target)}</span></div><Meter percent={g.percent} label={`Avance de ${g.name}`} tone="goal" /><div className="split"><small>{formatPercent(g.percent, 0)}</small><span className={`tag ${STATUS_TONE[g.status]}`}>{g.status}</span></div></div></li>)}</ul>
-            : <p className="empty">Dale nombre, monto y fecha a algo que quieras lograr. <Link href="/metas">Crear meta</Link></p>}</section>
+    <div className="stack home">
+      <div className="mosaic">
+        <section className="tile wide worth" aria-labelledby="hoy">
+          <div className="split" style={{ flexWrap: "wrap", alignItems: "flex-end" }}><div><h1 id="hoy" style={{ fontSize: "1.0625rem", letterSpacing: 0 }}>Tu dinero hoy</h1><p className="big xl">{formatMoney(worth.total)}</p></div>
+            {change !== 0 && <strong className="hot">{formatMoney(Math.abs(change))} {change > 0 ? "más" : "menos"} que en {month(first!.date)}</strong>}</div>
+          {history.length > 1 ? <WorthLine points={history} /> : <p className="hint foot">Aquí verás cómo cambia tu patrimonio mes a mes.</p>}
+          {worth.missingRates.length > 0 && <p className="note warn">Falta sumar tus cuentas en {worth.missingRates.join(" y ")}. <Link href="/cuentas?vista=lista#cambio">Captura el tipo de cambio</Link></p>}
+        </section>
+        <div className="stack even" style={{ flex: "1 1 19rem" }}>
+          <section className="tile peach"><h2>Disponible en cuentas</h2><div className="head"><p className="big">{formatMoney(worth.liquid)}</p>{cashChoices(accounts).length ? <Modal trigger="Actualizar saldo" title="Actualizar saldo" className="button quiet"><CaptureForm kind="saldo" options={cashChoices(accounts)} /></Modal> : <Modal trigger="Agregar cuenta" title="Agregar cuenta" className="button quiet"><AccountForm /></Modal>}</div></section>
+          <section className="tile dark"><h2>Deudas</h2><div className="head"><p className="big">{formatMoney(-worth.debts)}</p>{debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sources} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>}</div><small>{debts.length ? debts.map((a) => a.name).join(", ") : "No tienes deudas registradas."}</small></section>
+        </div>
       </div>
-      <section><div className="head"><h2>Últimos movimientos</h2><Link href="/movimientos">Ver todos</Link></div>
-        {recent.length ? <MovementList movements={recent} options={options} /> : <p className="empty">Usa «Registrar» para anotar tu primer gasto.</p>}</section>
-    </>
+      <div className="mosaic">
+        <section className="tile goals"><div className="head"><h2><Link href="/metas">Metas</Link></h2>{goals.length ? <Modal trigger="Aportar a una meta" title="Aportar a una meta" className="button quiet"><TransferForm targets={goalChoices(goals)} sources={sources} today={ctx.today} ask="¿Cuánto vas a apartar?" legend="Meta" submit="Guardar aportación" /></Modal> : <Modal trigger="Crear meta" title="Crear meta" className="button quiet"><GoalForm today={ctx.today} /></Modal>}</div>
+          {goals.length ? goals.slice(0, 3).map((g) => <div key={g.id} className="goal"><Ring percent={g.percent} /><div className="grow"><Link href={`/metas/${g.id}`}><strong>{g.name}</strong></Link><span className="num">{formatMoney(g.balance)} de {formatMoney(g.target)}</span><span className="inline">{formatDate(g.targetDate)} <Status status={g.status} /></span></div></div>) : <p className="empty">Ponle nombre, monto y fecha a algo que quieras lograr.</p>}</section>
+        <section className="tile wider moves"><div className="head"><h2><Link href="/movimientos">Últimos movimientos</Link></h2><div className="inline"><Modal trigger="Agregar ingreso" title="Agregar ingreso" className="button quiet"><MovementForm options={options} type="ingreso" /></Modal><Modal trigger="Agregar gasto" title="Agregar gasto"><MovementForm options={options} type="gasto" /></Modal></div></div>
+          {recent.length ? <MovementList movements={recent} options={options} /> : <p className="empty">Agrega tu primer gasto o ingreso.</p>}</section>
+      </div>
+      <div className="mosaic">
+        <section className="tile wider budgets"><div className="head"><h2><Link href="/presupuestos">Presupuestos de {month(ctx.today)}</Link></h2><Modal trigger="Crear presupuesto" title="Crear presupuesto" className="button quiet"><BudgetForm options={options} taken={budgets.map((b) => b.categoryId)} /></Modal></div>
+          {budgets.length ? <div className="tubes">{budgets.slice(0, 5).map((b) => <Link key={b.categoryId} href="/presupuestos"><Tube b={b} />{b.name}<br /><span className={b.remaining < 0 ? "hot num" : "muted num"}>{budgetRest(b)}</span></Link>)}</div> : <p className="empty">Pon un límite a lo que quieras cuidar. Te avisamos al 80% y al 100%.</p>}</section>
+        <section className="tile lilac invested"><div className="head"><h2><Link href="/inversiones">Invertido</Link></h2>{positions.length > 0 && <Modal trigger="Actualizar valor" title="Actualizar valor" className="button quiet"><CaptureForm kind="valor" options={positionChoices(investments)} /></Modal>}</div><p className="big">{formatMoney(worth.investments)}</p>
+          {shares.length > 0 && <div className="sharebar" aria-hidden>{shares.map((x, i) => <i key={i} style={{ flex: `${x} 1 0` }} />)}</div>}
+          {positions.map((p) => <div key={p.id} className="split"><span>{p.instrument}</span><span className="num">{formatMoney(p.value, p.currency)}</span></div>)}
+          {investments.length ? pesoGain !== 0 && <strong>Ganancia en pesos: <Gain cents={pesoGain} /></strong> : <p>Agrega tu cuenta de inversión y captura cuánto vale. <Link href="/inversiones">Ir a Inversiones</Link></p>}</section>
+      </div>
+    </div>
   );
 }

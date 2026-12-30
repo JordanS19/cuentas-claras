@@ -1,16 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import { saveMovementAction } from "@/app/actions";
+import { deleteMovementAction, saveMovementAction } from "@/app/actions";
 import { centsToInput } from "@/domain/money";
 import type { Movement, MovementType } from "@/server/services/movements";
 import type { FormOptions } from "@/server/session";
-import { ActionForm } from "./ui";
+import { AmountField } from "./quick-forms";
+import { ActionButton, ActionForm } from "./ui";
 
 const METHODS = ["Efectivo", "Tarjeta de débito", "Tarjeta de crédito", "Transferencia", "Domiciliación", "Otro"];
+const ASK = { gasto: "¿Cuánto gastaste?", ingreso: "¿Cuánto recibiste?", traspaso: "¿Cuánto vas a mover?" };
 
-export function MovementForm({ options, movement: m, initial }: { options: FormOptions; movement?: Movement; initial?: { type?: MovementType; to?: string; from?: string } }) {
-  const [type, setType] = useState<MovementType>(m?.type ?? initial?.type ?? "gasto");
+export function MovementForm({ options, movement: m, type: fixed = "gasto", date, initial }: { options: FormOptions; movement?: Movement; type?: MovementType; date?: string; initial?: { to?: string; from?: string } }) {
+  const [type, setType] = useState<MovementType>(m?.type ?? fixed);
   const [from, setFrom] = useState(m?.type === "traspaso" ? (m.accountId ? `a:${m.accountId}` : m.fromGoalId ? `g:${m.fromGoalId}` : "") : (initial?.from ?? ""));
   const [to, setTo] = useState(m?.type === "traspaso" ? (m.toAccountId ? `a:${m.toAccountId}` : `g:${m.goalId}`) : (initial?.to ?? ""));
   const cats = options.categories.filter((c) => c.type === type);
@@ -32,40 +34,39 @@ export function MovementForm({ options, movement: m, initial }: { options: FormO
     </>
   );
   return (
-    <ActionForm action={saveMovementAction} submit={m ? "Guardar cambios" : `Registrar ${type}`}>
-      {m && <input type="hidden" name="id" value={m.id} />}
-      <fieldset className="segments"><legend className="sr">Tipo de movimiento</legend>
-        {(["gasto", "ingreso", "traspaso"] as const).map((t) => (
-          <label key={t}><input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} /><span>{t[0]!.toUpperCase() + t.slice(1)}</span></label>
-        ))}
-      </fieldset>
-      <label className="amount">Monto{type === "traspaso" && cFrom !== "MXN" ? ` en ${cFrom}` : ""}<input name="amount" inputMode="decimal" autoComplete="off" placeholder="0.00" required autoFocus defaultValue={m ? centsToInput(m.amount) : ""} /></label>
-      {type === "traspaso" ? (
-        <>
-          <div className="pair">
-            <label>Sale de<select name="from" value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Fuera de mis cuentas</option>{places}</select></label>
-            <label>Llega a<select name="to" value={to} onChange={(e) => setTo(e.target.value)} required><option value="">Elige destino</option>{places}</select></label>
-          </div>
-          {cFrom !== cTo && <label>Monto que llegó en {cTo}<input name="received" inputMode="decimal" required defaultValue={m?.received ? centsToInput(m.received) : ""} /></label>}
-          <p className="hint">Mover dinero entre tus cuentas, metas o inversiones no cuenta como gasto ni ingreso.</p>
-        </>
-      ) : (
-        <label key={type}>Categoría<select name="categoryId" required defaultValue={m?.type === type ? (m.categoryId ?? "") : ""}><option value="">Elige una categoría</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-      )}
-      <div className="pair">
-        <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? options.today} /></label>
-        {type !== "traspaso" && <label>Cuenta<select name="accountId" defaultValue={m ? (m.accountId ?? "") : spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending[0]?.id ?? "")}><option value="">Sin cuenta</option>{spending.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
-      </div>
-      <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>
-        <summary>Más detalles</summary>
-        <div className="form">
-          <label>Descripción<input name="description" maxLength={200} defaultValue={m?.description} /></label>
-          {type !== "traspaso" && <div className="pair">
-            <label>Comercio<input name="merchant" maxLength={100} defaultValue={m?.merchant} /></label>
-            <label>Método de pago<select name="paymentMethod" defaultValue={m?.paymentMethod ?? ""}><option value="">Sin indicar</option>{METHODS.map((x) => <option key={x}>{x}</option>)}</select></label>
-          </div>}
+    <>
+      <ActionForm action={saveMovementAction} submit={m ? "Guardar cambios" : `Guardar ${type}`}>
+        {m && <input type="hidden" name="id" value={m.id} />}
+        {m ? <fieldset className="chips"><legend className="sr">Tipo de movimiento</legend>{(["gasto", "ingreso", "traspaso"] as const).map((t) => <label key={t}><input type="radio" name="type" value={t} checked={type === t} onChange={() => setType(t)} /><span>{t[0]!.toUpperCase() + t.slice(1)}</span></label>)}</fieldset> : <input type="hidden" name="type" value={type} />}
+        <AmountField label={ASK[type]} value={m ? centsToInput(m.amount) : undefined} currency={type === "traspaso" ? cFrom : "MXN"} />
+        {type === "traspaso" ? (
+          <>
+            <div className="pair">
+              <label>Sale de<select name="from" value={from} onChange={(e) => setFrom(e.target.value)}><option value="">Fuera de mis cuentas</option>{places}</select></label>
+              <label>Llega a<select name="to" value={to} onChange={(e) => setTo(e.target.value)} required><option value="">Elige destino</option>{places}</select></label>
+            </div>
+            {cFrom !== cTo && <label>Monto que llegó en {cTo}<input name="received" inputMode="decimal" required defaultValue={m?.received ? centsToInput(m.received) : ""} /></label>}
+            <p className="hint">Mover dinero entre lo tuyo no cuenta como gasto ni ingreso.</p>
+          </>
+        ) : (
+          <fieldset className="chips" key={type}><legend>{type === "gasto" ? "Categoría" : "Tipo de ingreso"}</legend>{cats.map((c) => <label key={c.id}><input type="radio" name="categoryId" value={c.id} required defaultChecked={m?.categoryId === c.id} /><span>{c.name}</span></label>)}</fieldset>
+        )}
+        <div className="pair">
+          <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? date ?? options.today} /></label>
+          {type !== "traspaso" && <label>Cuenta<select name="accountId" defaultValue={m ? (m.accountId ?? "") : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")}><option value="">Sin cuenta</option>{spending.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label>}
         </div>
-      </details>
-    </ActionForm>
+        <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>
+          <summary>Más detalles</summary>
+          <div className="form">
+            <label>Descripción<input name="description" maxLength={200} defaultValue={m?.description} /></label>
+            {type !== "traspaso" && <div className="pair">
+              <label>Comercio<input name="merchant" maxLength={100} defaultValue={m?.merchant} /></label>
+              <label>Método de pago<select name="paymentMethod" defaultValue={m?.paymentMethod ?? ""}><option value="">Sin indicar</option>{METHODS.map((x) => <option key={x}>{x}</option>)}</select></label>
+            </div>}
+          </div>
+        </details>
+      </ActionForm>
+      {m && <div className="danger-zone"><ActionButton action={deleteMovementAction} fields={{ id: m.id }}>Eliminar movimiento</ActionButton></div>}
+    </>
   );
 }

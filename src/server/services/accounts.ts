@@ -1,4 +1,4 @@
-import { daysBetween, type ISODate } from "@/domain/dates";
+import { type ISODate, addDays, addMonths, daysBetween, monthStart } from "@/domain/dates";
 import { UserError } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
 
@@ -44,7 +44,7 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
      ), vals as (
        select distinct on (p.id) p.account_id, v.value_cents, v.as_of
          from positions p join position_values v on v.position_id = p.id
-        where p.user_id=$1 and p.closed_on is null order by p.id, v.as_of desc, v.created_at desc
+        where p.user_id=$1 and (p.closed_on is null or p.closed_on > $2) and v.as_of <= $2 order by p.id, v.as_of desc, v.created_at desc
      ), pos as (select account_id, sum(value_cents)::bigint total, min(as_of) as_of from vals group by 1)
      select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived,
             (s.balance_cents + coalesce((
@@ -122,7 +122,7 @@ export async function netWorth(ctx: Ctx, accounts?: Account[]): Promise<NetWorth
   const sum = (f: (a: Account) => boolean) => list.filter(f).reduce((s, a) => s + (a.valueMxn ?? 0), 0);
   // Lo apartado en metas salió de una cuenta (o nunca estuvo en una); lo demás ya está en los saldos.
   const [held] = await ctx.db.query<{ cents: number }>(
-    `select (coalesce((select sum(initial_cents) from goals where user_id=$1 and not initial_in_account and linked_account_id is null and (deleted_at is null or exists
+    `select (coalesce((select sum(initial_cents) from goals where user_id=$1 and not initial_in_account and linked_account_id is null and created_at < ($2::date + 2) and (deleted_at is null or exists
                (select 1 from movements m where m.from_goal_id=goals.id and m.deleted_at is null))),0)
            + coalesce((select sum(amount_cents) from movements where user_id=$1 and deleted_at is null and goal_id is not null and account_id is not null and date <= $2),0)
            - coalesce((select sum(amount_cents) from movements where user_id=$1 and deleted_at is null and from_goal_id is not null and date <= $2),0))::bigint as cents`,
@@ -133,4 +133,17 @@ export async function netWorth(ctx: Ctx, accounts?: Account[]): Promise<NetWorth
   const goals = held!.cents;
   return { liquid, goals, investments, debts, total: liquid + goals + investments + debts,
     missingRates: [...new Set(list.filter((a) => a.valueMxn === null).map((a) => a.currency))] };
+}
+
+/** Patrimonio al cierre de los meses anteriores y hoy; omite los meses sin saldos capturados. */
+export async function netWorthHistory(ctx: Ctx, months = 5): Promise<{ date: ISODate; total: number }[]> {
+  const start = monthStart(ctx.today);
+  const dates = [...Array.from({ length: months }, (_, i) => addDays(addMonths(start, i - months + 1), -1)), ctx.today];
+  const points = [];
+  for (const date of dates) {
+    const past = { ...ctx, today: date };
+    const accounts = await listAccounts(past, true);
+    if (accounts.length) points.push({ date, total: (await netWorth(past, accounts)).total });
+  }
+  return points;
 }

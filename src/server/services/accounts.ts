@@ -20,6 +20,10 @@ export interface Account {
   /** null si falta capturar el tipo de cambio. */
   valueMxn: number | null;
   asOf: ISODate; stale: boolean;
+  /** Tasa anual en % de una deuda; null si no se ha capturado. */
+  annualRate: number | null;
+  /** Interés estimado de un mes, sin IVA, en la moneda de la cuenta: saldo × tasa / 12. */
+  monthlyInterest: number;
 }
 
 export interface Rate { currency: Currency; rate: number; as_of: ISODate; stale: boolean }
@@ -37,7 +41,7 @@ export async function setRate({ db, userId, today }: Ctx, currency: Currency, ra
 
 export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<Account[]> {
   const { db, userId, today } = ctx;
-  const rows = await db.query<Omit<Account, "value" | "valueMxn" | "stale">>(
+  const rows = await db.query<Omit<Account, "value" | "valueMxn" | "stale" | "monthlyInterest">>(
     `with snap as (
        select distinct on (account_id) account_id, balance_cents, as_of, created_at
          from account_snapshots where user_id=$1 and as_of <= $2 order by account_id, as_of desc, created_at desc
@@ -46,7 +50,7 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
          from positions p join position_values v on v.position_id = p.id
         where p.user_id=$1 and (p.closed_on is null or p.closed_on > $2) and v.as_of <= $2 order by p.id, v.as_of desc, v.created_at desc
      ), pos as (select account_id, sum(value_cents)::bigint total, min(as_of) as_of from vals group by 1)
-     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived,
+     select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived, a.annual_rate as "annualRate",
             (s.balance_cents + coalesce((
               select sum(f.delta) from account_flows f
                where f.user_id=$1 and f.account_id=a.id and f.date <= $2
@@ -61,7 +65,8 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
   return rows.map((r) => {
     const value = r.cash + r.positions;
     const rate = r.currency === "MXN" ? 1 : rates.get(r.currency);
-    return { ...r, value, valueMxn: rate === undefined ? null : Math.round(value * rate), stale: daysBetween(r.asOf, today) > STALE_DAYS };
+    return { ...r, value, valueMxn: rate === undefined ? null : Math.round(value * rate), stale: daysBetween(r.asOf, today) > STALE_DAYS,
+      monthlyInterest: value < 0 && r.annualRate ? Math.round((-value * r.annualRate) / 1200) : 0 };
   });
 }
 
@@ -71,7 +76,7 @@ export async function getAccount(ctx: Ctx, id: string): Promise<Account> {
   return found;
 }
 
-export interface AccountInput { name: string; institution: string }
+export interface AccountInput { name: string; institution: string; annualRate?: number | null }
 function clean(i: AccountInput) {
   const name = i.name.trim();
   if (!name || name.length > 60) throw new UserError("El nombre debe tener entre 1 y 60 caracteres.");
@@ -83,8 +88,8 @@ export async function createAccount(ctx: Ctx, input: AccountInput & { type: Acco
   const { name, institution } = clean(input);
   return inTx(ctx, async ({ db, userId, today }) => {
     const [a] = await db.query<{ id: string }>(
-      "insert into accounts (user_id, name, institution, type, currency) values ($1,$2,$3,$4,$5) returning id",
-      [userId, name, institution, input.type, input.currency]);
+      "insert into accounts (user_id, name, institution, type, currency, annual_rate) values ($1,$2,$3,$4,$5,$6) returning id",
+      [userId, name, institution, input.type, input.currency, isDebt(input.type) ? (input.annualRate ?? null) : null]);
     await db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
       [userId, a!.id, isDebt(input.type) ? -input.balance : input.balance, today]);
     return a!.id;
@@ -92,7 +97,7 @@ export async function createAccount(ctx: Ctx, input: AccountInput & { type: Acco
 }
 export async function renameAccount({ db, userId }: Ctx, id: string, input: AccountInput) {
   const { name, institution } = clean(input);
-  await db.query("update accounts set name=$3, institution=$4 where id=$1 and user_id=$2", [id, userId, name, institution]);
+  await db.query("update accounts set name=$3, institution=$4, annual_rate = case when type in ('tarjeta','prestamo') then $5::numeric end where id=$1 and user_id=$2", [id, userId, name, institution, input.annualRate ?? null]);
 }
 export async function captureBalance(ctx: Ctx, id: string, balance: number) {
   const a = await getAccount(ctx, id);
@@ -105,7 +110,7 @@ export async function setAccountArchived(ctx: Ctx, id: string, archived: boolean
     if (a.value !== 0) throw new UserError("Deja la cuenta en cero antes de archivarla, para que tu patrimonio siga cuadrando.");
     const [goal] = await ctx.db.query("select 1 from goals where user_id=$1 and linked_account_id=$2 and deleted_at is null", [ctx.userId, id]);
     if (goal) throw new UserError("Una meta está vinculada a esta cuenta. Elimina la meta primero.");
-    const [rec] = await ctx.db.query("select 1 from recurrences where user_id=$1 and account_id=$2 and active", [ctx.userId, id]);
+    const [rec] = await ctx.db.query("select 1 from recurrences where user_id=$1 and account_id=$2 and active and (end_date is null or next_date <= end_date)", [ctx.userId, id]);
     if (rec) throw new UserError("Un movimiento programado usa esta cuenta. Páusalo antes de archivarla.");
   }
   await ctx.db.query("update accounts set archived_at = case when $3 then now() end where id=$1 and user_id=$2", [id, ctx.userId, archived]);

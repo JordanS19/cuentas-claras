@@ -82,6 +82,15 @@ describe("importar y sesiones", () => {
     expect(await view({ ...a, userId: b })).toEqual(before);
     expect(await view(a)).toEqual(before);
   });
+  it("abre archivos de antes de la tasa y la fecha final", async () => {
+    const a = await user(db);
+    await loadDemo(a);
+    const file = await exportSession(db, a.userId);
+    for (const x of file.datos.accounts!) delete x.annual_rate;
+    for (const x of file.datos.recurrences!) delete x.end_date;
+    await replaceData(db, a.userId, file);
+    expect((await acc.listAccounts(a)).every((x) => x.annualRate === null)).toBe(true);
+  });
   it("un archivo dañado o ajeno no cambia nada", async () => {
     const a = await user(db);
     await loadDemo(a);

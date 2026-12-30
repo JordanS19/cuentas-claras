@@ -31,10 +31,11 @@ export async function forecast(ctx: Ctx, until: ISODate, accounts?: Account[]): 
   });
   for (const r of recurrences) {
     if (!r.active) continue;
-    for (let d = r.nextDate; d <= until; d = nextOccurrence(d, r.frequency, r.anchorDay)) {
+    for (let d = r.nextDate, after: ISODate; d <= until && (!r.endDate || d <= r.endDate); d = after) {
+      after = nextOccurrence(d, r.frequency, r.anchorDay);
       if (d <= ctx.today) continue;
       const amount = r.type === "ingreso" ? r.amount : -r.amount;
-      items.push({ date: d, title: r.description || r.category, amount, effect: has(r.accountId) ? amount : 0, scheduled: true });
+      items.push({ date: d, title: `${r.description || r.category}${r.endDate && after > r.endDate ? " (última vez)" : ""}`, amount, effect: has(r.accountId) ? amount : 0, scheduled: true });
     }
   }
   items.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);

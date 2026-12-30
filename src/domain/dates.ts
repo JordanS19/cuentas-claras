@@ -67,6 +67,13 @@ export function nextOccurrence(date: ISODate, frequency: Frequency, anchorDay: n
   return `${addMonths(`${y}-${pad(m)}-01`, 1).slice(0, 7)}-15`;
 }
 
+/** Fechas que faltan desde `next` hasta `end`, ambas incluidas. */
+export function occurrencesLeft(next: ISODate, end: ISODate, frequency: Frequency, anchorDay: number): number {
+  let count = 0;
+  for (let d = next; d <= end; d = nextOccurrence(d, frequency, anchorDay)) count++;
+  return count;
+}
+
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 
 export function formatDate(date: ISODate, style: "short" | "long" = "short"): string {

@@ -4,16 +4,22 @@ import { Title } from "@/components/bits";
 import { Calendar, type Cell } from "@/components/calendar";
 import { RecurrenceForm } from "@/components/recurrence-form";
 import { ActionButton, Modal } from "@/components/ui";
-import { addDays, addMonths, formatDate, formatMonth, isISODate, monthStart } from "@/domain/dates";
+import { addDays, addMonths, formatDate, formatMonth, isISODate, monthStart, occurrencesLeft } from "@/domain/dates";
 import { formatMoney } from "@/domain/money";
 import { forecast, lowestPoint } from "@/server/services/forecast";
 import { listMovements } from "@/server/services/movements";
-import { listRecurrences } from "@/server/services/recurrences";
+import { type Recurrence, hasEnded, listRecurrences } from "@/server/services/recurrences";
 import { getAccounts, getFormOptions, requireCtx } from "@/server/session";
 export const metadata = { title: "Movimientos programados" };
 const EVERY = { semanal: "cada semana", quincenal: "cada quincena", mensual: "cada mes", anual: "cada año" };
 const weekday = (d: string) => (new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7;
 const signed = (c: number) => `${c > 0 ? "+" : ""}${formatMoney(c)}`;
+function ends(r: Recurrence) {
+  if (!r.endDate) return "";
+  if (hasEnded(r)) return `Terminó el ${formatDate(r.endDate)}`;
+  const left = occurrencesLeft(r.nextDate, r.endDate, r.frequency, r.anchorDay);
+  return `Hasta el ${formatDate(r.endDate)}, ${left === 1 ? "queda 1 vez" : `quedan ${left} veces`}`;
+}
 export default async function Page({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
   const ctx = await requireCtx(), { mes } = await searchParams, now = monthStart(ctx.today), horizon = addMonths(now, 24);
   const month = typeof mes === "string" && isISODate(`${mes}-01`) && `${mes}-01` >= addMonths(now, -24) && `${mes}-01` <= horizon ? `${mes}-01` : now;
@@ -44,8 +50,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       <section><h2>Todo lo que se repite</h2>
         {items.length ? <ul className="rows">{items.map((r) => <li key={r.id}>
           <div className="grow"><strong>{r.description || r.category}</strong><small>{r.category}, {EVERY[r.frequency]}{r.account ? `, ${r.account}` : ""}</small></div>
-          <div className="end"><strong className={r.type === "ingreso" ? "num positive" : "num"}>{r.type === "ingreso" ? "+" : "−"}{formatMoney(r.amount)}</strong><small>{r.active ? `Próximo: ${formatDate(r.nextDate)}` : "Pausado"}</small></div>
-          <div className="actions"><Modal trigger="Editar" title="Editar programado" className="link" label={`Editar ${r.description || r.category}`}><RecurrenceForm options={options} r={r} /></Modal><ActionButton action={toggleRecurrenceAction} fields={{ id: r.id, active: String(!r.active) }}>{r.active ? "Pausar" : "Reanudar"}</ActionButton><ActionButton action={deleteRecurrenceAction} fields={{ id: r.id }} confirm="¿Eliminar este programado? Los movimientos ya registrados se conservan.">Eliminar</ActionButton></div>
+          <div className="end"><strong className={r.type === "ingreso" ? "num positive" : "num"}>{r.type === "ingreso" ? "+" : "−"}{formatMoney(r.amount)}</strong>{!hasEnded(r) && <small>{r.active ? `Próximo: ${formatDate(r.nextDate)}` : "Pausado"}</small>}{r.endDate && <small>{ends(r)}</small>}</div>
+          <div className="actions"><Modal trigger="Editar" title="Editar programado" className="link" label={`Editar ${r.description || r.category}`}><RecurrenceForm options={options} r={r} /></Modal>{!hasEnded(r) && <ActionButton action={toggleRecurrenceAction} fields={{ id: r.id, active: String(!r.active) }}>{r.active ? "Pausar" : "Reanudar"}</ActionButton>}<ActionButton action={deleteRecurrenceAction} fields={{ id: r.id }} confirm="¿Eliminar este programado? Los movimientos ya registrados se conservan.">Eliminar</ActionButton></div>
         </li>)}</ul> : <p className="empty">Programa tu renta, suscripciones o sueldo para no capturarlos cada vez.</p>}</section>
     </>
   );

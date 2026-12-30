@@ -18,6 +18,7 @@ export function RecurrenceForm({ options, r, date }: { options: FormOptions; r?:
         <label>Cuenta<select name="accountId" defaultValue={r?.accountId ?? ""}><option value="">Sin cuenta</option>{options.accounts.filter((a) => a.currency === "MXN" && a.type !== "inversion").map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select></label></div>
       <div className="pair"><label>Se repite<select name="frequency" defaultValue={r?.frequency ?? "mensual"}><option value="semanal">Cada semana</option><option value="quincenal">Cada quincena (15 y último)</option><option value="mensual">Cada mes</option><option value="anual">Cada año</option></select></label>
         <label>Próxima fecha<input type="date" name="nextDate" min={options.today} required defaultValue={r && r.nextDate >= options.today ? r.nextDate : (date ?? options.today)} /></label></div>
+      <label>Termina el (opcional)<input type="date" name="endDate" min={options.today} defaultValue={r?.endDate ?? ""} /><small>Por ejemplo, el día que acaba tu contrato. Después de esa fecha ya no se registra. Vacío: sigue hasta que lo pauses.</small></label>
     </ActionForm>
   );
 }

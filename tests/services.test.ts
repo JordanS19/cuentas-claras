@@ -221,6 +221,49 @@ describe("hacia adelante y hacia atrás", () => {
   });
 });
 
+describe("tasa de las deudas", () => {
+  it("se guarda, se corrige y estima el interés sin tocar el saldo", async () => {
+    const t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 1_000_000, annualRate: 60 });
+    expect(await acc.getAccount(ctx, t)).toMatchObject({ annualRate: 60, monthlyInterest: 50_000, value: -1_000_000 });
+    await acc.renameAccount(ctx, t, { name: "TC", institution: "", annualRate: 0 });
+    expect(await acc.getAccount(ctx, t)).toMatchObject({ annualRate: 0, monthlyInterest: 0 });
+    await acc.renameAccount(ctx, t, { name: "TC", institution: "", annualRate: null });
+    expect((await acc.getAccount(ctx, t)).annualRate).toBeNull();
+    const d = await acc.createAccount(ctx, { name: "D", institution: "", type: "debito", currency: "MXN", balance: 100, annualRate: 60 });
+    await acc.renameAccount(ctx, d, { name: "D", institution: "", annualRate: 9 });
+    expect((await acc.getAccount(ctx, d)).annualRate).toBeNull();
+  });
+});
+
+describe("programados con fecha final", () => {
+  const rent = async (o: object = {}) => ({ type: "gasto" as const, amount: 1_000, categoryId: await cat("Vivienda"), accountId: null, description: "Renta", frequency: "mensual" as const, nextDate: "2026-12-31", endDate: "2027-02-28", ...o });
+  it("registra hasta el último día incluido y ahí se detiene", async () => {
+    await rec.createRecurrence(ctx, await rent());
+    const later = { ...ctx, today: "2027-09-01" };
+    expect(await rec.processDue(later)).toBe(3);
+    expect(await rec.processDue(later)).toBe(0);
+    expect((await mov.listMovements(ctx, {})).map((m) => m.date)).toEqual(["2027-02-28", "2027-01-31", "2026-12-31"]);
+    const [r] = await rec.listRecurrences(ctx);
+    expect(rec.hasEnded(r!)).toBe(true);
+    await expect(rec.setRecurrenceActive(later, r!.id, true)).rejects.toThrow(/terminó/);
+    await rec.updateRecurrence(later, r!.id, await rent({ nextDate: "2027-09-30", endDate: null }));
+    expect(rec.hasEnded((await rec.listRecurrences(ctx))[0]!)).toBe(false);
+  });
+  it("la proyección se corta y marca la última vez; la fecha final no puede ir antes", async () => {
+    await rec.createRecurrence(ctx, await rent());
+    expect((await forecast(ctx, "2027-12-31")).items.map((i) => [i.date, i.title])).toEqual([["2026-12-31", "Renta"], ["2027-01-31", "Renta"], ["2027-02-28", "Renta (última vez)"]]);
+    await expect(rec.createRecurrence(ctx, await rent({ endDate: "2026-12-30" }))).rejects.toThrow(/posterior/);
+  });
+  it("si vence en pausa, al reanudar no registra nada", async () => {
+    await rec.createRecurrence(ctx, await rent());
+    const [r] = await rec.listRecurrences(ctx);
+    await rec.setRecurrenceActive(ctx, r!.id, false);
+    await rec.setRecurrenceActive({ ...ctx, today: "2027-09-01" }, r!.id, true);
+    expect(await mov.countMovements(ctx, {})).toBe(0);
+    expect(rec.hasEnded((await rec.listRecurrences(ctx))[0]!)).toBe(true);
+  });
+});
+
 describe("programados", () => {
   it("se registran una sola vez, se ponen al día y se pausan", async () => {
     await rec.createRecurrence(ctx, { type: "gasto", amount: 1_000, categoryId: await cat("Vivienda"), accountId: null, description: "Renta", frequency: "mensual", nextDate: "2026-12-31" });

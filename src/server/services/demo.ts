@@ -30,7 +30,7 @@ export async function loadDemo(ctx: Ctx) {
     const cat = new Map((await listCategories(c)).map((x) => [x.name, x.id]));
     const debito = await createAccount(c, { name: "Nómina", institution: "Inbursa", type: "debito", currency: "MXN", balance: 28_450_00 });
     await createAccount(c, { name: "Cartera", institution: "", type: "efectivo", currency: "MXN", balance: 1_200_00 });
-    const tarjeta = await createAccount(c, { name: "Tarjeta Nu", institution: "Nu", type: "tarjeta", currency: "MXN", balance: 6_320_00 });
+    const tarjeta = await createAccount(c, { name: "Tarjeta Nu", institution: "Nu", type: "tarjeta", currency: "MXN", balance: 6_320_00, annualRate: 65 });
     const gbm = await createAccount(c, { name: "Portafolio", institution: "GBM", type: "inversion", currency: "MXN", balance: 15_000_00 });
     await createAccount(c, { name: "Dólares", institution: "GBM", type: "inversion", currency: "USD", balance: 500_00 });
     await setRate(c, "USD", 18);
@@ -68,7 +68,7 @@ export async function loadDemo(ctx: Ctx) {
     await createGoal(c, { name: "Enganche", kind: "inversion", target: 400_000_00, targetDate: addMonths(today, 60), annualRate: 9, initial: 0, initialInAccount: true, linkedAccountId: gbm });
     await createMovement(c, { type: "traspaso", amount: 6_320_00, date: addDays(today, 9), accountId: debito, toAccountId: tarjeta, description: "Pago de tarjeta" });
     await createRecurrence(c, { type: "ingreso", amount: 12_324_80, categoryId: cat.get("Sueldo")!, accountId: debito, description: "Quincena", frequency: "quincenal", nextDate: nextOccurrence(today, "quincenal", 15) });
-    await createRecurrence(c, { type: "gasto", amount: 8_500_00, categoryId: cat.get("Vivienda")!, accountId: debito, description: "Renta", frequency: "mensual", nextDate: addMonths(start, 1) });
+    await createRecurrence(c, { type: "gasto", amount: 8_500_00, categoryId: cat.get("Vivienda")!, accountId: debito, description: "Renta", frequency: "mensual", nextDate: addMonths(start, 1), endDate: addMonths(start, 10) });
     await createRecurrence(c, { type: "gasto", amount: 129_00, categoryId: cat.get("Suscripciones")!, accountId: tarjeta, description: "Música", frequency: "mensual", nextDate: addDays(today, 5) });
     if (!(await listAccounts(c)).length) throw new Error("demo");
   });

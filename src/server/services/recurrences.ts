@@ -1,4 +1,4 @@
-import { type Frequency, type ISODate, isISODate, nextOccurrence, parts } from "@/domain/dates";
+import { type Frequency, type ISODate, addMonths, isISODate, nextOccurrence, parts } from "@/domain/dates";
 import { UserError } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
 import { getAccount } from "./accounts";
@@ -7,22 +7,31 @@ import { createMovement } from "./movements";
 export interface Recurrence {
   id: string; type: "gasto" | "ingreso"; amount: number; categoryId: string; category: string; accountId: string | null; account: string | null;
   description: string; merchant: string; paymentMethod: string; frequency: Frequency; anchorDay: number; nextDate: ISODate; active: boolean;
+  /** Último día en que puede registrarse, incluido; null si no termina. */
+  endDate: ISODate | null;
 }
+/** Ya no quedan fechas por registrar. */
+export const hasEnded = (r: Pick<Recurrence, "nextDate" | "endDate">) => r.endDate !== null && r.nextDate > r.endDate;
 export interface RecurrenceInput {
   type: "gasto" | "ingreso"; amount: number; categoryId: string; accountId: string | null; description: string; merchant?: string; paymentMethod?: string;
-  frequency: Frequency; nextDate: ISODate;
+  frequency: Frequency; nextDate: ISODate; endDate?: ISODate | null;
 }
 
 export function listRecurrences({ db, userId }: Ctx, id?: string) {
   return db.query<Recurrence>(
     `select r.id, r.type, r.amount_cents as amount, r.category_id as "categoryId", c.name as category, r.account_id as "accountId", a.name as account,
-       r.description, r.merchant, r.payment_method as "paymentMethod", r.frequency, r.anchor_day as "anchorDay", r.next_date as "nextDate", r.active
+       r.description, r.merchant, r.payment_method as "paymentMethod", r.frequency, r.anchor_day as "anchorDay", r.next_date as "nextDate", r.end_date as "endDate", r.active
        from recurrences r join categories c on c.id=r.category_id left join accounts a on a.id=r.account_id
-      where r.user_id=$1 and ($2::uuid is null or r.id=$2) order by r.active desc, r.next_date`, [userId, id ?? null]);
+      where r.user_id=$1 and ($2::uuid is null or r.id=$2) order by (r.end_date is not null and r.next_date > r.end_date), r.active desc, r.next_date`, [userId, id ?? null]);
 }
 
 async function check(ctx: Ctx, i: RecurrenceInput) {
   if (!isISODate(i.nextDate)) throw new UserError("Elige una fecha válida.");
+  if (i.endDate) {
+    if (!isISODate(i.endDate)) throw new UserError("Elige una fecha final válida.");
+    if (i.endDate < i.nextDate) throw new UserError("La fecha final debe ser igual o posterior a la próxima fecha.");
+    if (i.endDate > addMonths(i.nextDate, 600)) throw new UserError("La fecha final no puede pasar de 50 años. Si no termina, déjala vacía.");
+  }
   const [c] = await ctx.db.query("select 1 from categories where id=$1 and user_id=$2 and type=$3 and archived_at is null", [i.categoryId, ctx.userId, i.type]);
   if (!c) throw new UserError("Elige una categoría que corresponda al tipo de movimiento.");
   if (i.accountId) {
@@ -30,14 +39,14 @@ async function check(ctx: Ctx, i: RecurrenceInput) {
     if (a.currency !== "MXN" || a.type === "inversion") throw new UserError("Elige una cuenta en pesos que no sea de inversión.");
   }
 }
-const values = (i: RecurrenceInput) => [i.type, i.amount, i.categoryId, i.accountId, i.description.trim().slice(0, 200), (i.merchant ?? "").trim().slice(0, 100), (i.paymentMethod ?? "").slice(0, 40), i.frequency, parts(i.nextDate)[2], i.nextDate];
+const values = (i: RecurrenceInput) => [i.type, i.amount, i.categoryId, i.accountId, i.description.trim().slice(0, 200), (i.merchant ?? "").trim().slice(0, 100), (i.paymentMethod ?? "").slice(0, 40), i.frequency, parts(i.nextDate)[2], i.nextDate, i.endDate || null];
 
 export async function createRecurrence(ctx: Ctx, i: RecurrenceInput) {
   if (i.nextDate < ctx.today) throw new UserError("La primera fecha debe ser hoy o posterior.");
   await inTx(ctx, async (c) => {
     await check(c, i);
-    await c.db.query(`insert into recurrences (user_id, type, amount_cents, category_id, account_id, description, merchant, payment_method, frequency, anchor_day, next_date)
-      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, [c.userId, ...values(i)]);
+    await c.db.query(`insert into recurrences (user_id, type, amount_cents, category_id, account_id, description, merchant, payment_method, frequency, anchor_day, next_date, end_date)
+      values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, [c.userId, ...values(i)]);
     await runDue(c);
   });
 }
@@ -48,7 +57,7 @@ export async function updateRecurrence(ctx: Ctx, id: string, i: RecurrenceInput)
     if (!old) throw new UserError("No encontramos ese movimiento programado.");
     await check(c, i);
     await c.db.query(`update recurrences set type=$3, amount_cents=$4, category_id=$5, account_id=$6, description=$7, merchant=$8, payment_method=$9,
-      frequency=$10, anchor_day=$11, next_date=$12 where id=$1 and user_id=$2`, [id, c.userId, ...values(i)]);
+      frequency=$10, anchor_day=$11, next_date=$12, end_date=$13 where id=$1 and user_id=$2`, [id, c.userId, ...values(i)]);
     // Sin cambio de fecha se respeta el día original (p. ej. 31 en meses cortos).
     if (old.nextDate === i.nextDate) await c.db.query("update recurrences set anchor_day=$3 where id=$1 and user_id=$2", [id, c.userId, old.anchorDay]);
     await runDue(c);
@@ -58,7 +67,8 @@ export async function setRecurrenceActive(ctx: Ctx, id: string, active: boolean)
   await inTx(ctx, async (c) => {
     const [r] = await listRecurrences(c, id);
     if (!r) throw new UserError("No encontramos ese movimiento programado.");
-    if (active) await check(c, { ...r });
+    if (active && hasEnded(r)) throw new UserError("Este programado ya terminó. Edítalo y cambia su fecha final para seguir.");
+    if (active) await check(c, { ...r, endDate: null });
     // Al reanudar no se registran las fechas que pasaron en pausa.
     let next = r.nextDate;
     if (active) while (next < c.today) next = nextOccurrence(next, r.frequency, r.anchorDay);
@@ -72,7 +82,7 @@ export async function deleteRecurrence({ db, userId }: Ctx, id: string) {
 
 /** Registra todo lo vencido hasta hoy. Es idempotente: cada fecha se crea una sola vez. */
 export async function processDue(ctx: Ctx): Promise<number> {
-  const [due] = await ctx.db.query("select 1 from recurrences where user_id=$1 and active and next_date <= $2 limit 1", [ctx.userId, ctx.today]);
+  const [due] = await ctx.db.query("select 1 from recurrences where user_id=$1 and active and next_date <= $2 and (end_date is null or next_date <= end_date) limit 1", [ctx.userId, ctx.today]);
   return due ? inTx(ctx, runDue) : 0;
 }
 async function runDue(ctx: Ctx): Promise<number> {
@@ -80,7 +90,7 @@ async function runDue(ctx: Ctx): Promise<number> {
   for (const r of await listRecurrences(ctx)) {
     if (!r.active) continue;
     let next = r.nextDate;
-    while (next <= ctx.today) {
+    while (next <= ctx.today && (!r.endDate || next <= r.endDate)) {
       const id = await createMovement(ctx, { type: r.type, amount: r.amount, date: next, categoryId: r.categoryId, accountId: r.accountId, description: r.description, merchant: r.merchant, paymentMethod: r.paymentMethod },
         { origin: "recurrente", recurrenceId: r.id, recurrenceDate: next });
       if (id) created++;

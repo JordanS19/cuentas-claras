@@ -45,6 +45,7 @@ async function check(ctx: Ctx, i: RecurrenceInput) {
   if (i.type === "traspaso") {
     if (!i.toAccountId) throw new UserError("Elige qué deuda pagas.");
     if (!i.accountId) throw new UserError("Elige de qué cuenta sale el dinero.");
+    if (i.accountId === i.toAccountId) throw new UserError("Una deuda no se puede pagar con ella misma.");
     const debt = await getAccount(ctx, i.toAccountId);
     if (!isDebt(debt.type) || debt.archived || debt.currency !== "MXN") throw new UserError("Elige una tarjeta o un préstamo en pesos.");
     await payingAccount(ctx, i.accountId);

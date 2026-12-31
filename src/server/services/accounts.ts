@@ -96,10 +96,10 @@ function clean(i: AccountInput) {
   return { name, institution: i.institution.trim().slice(0, 60) };
 }
 
-/** Cuenta en pesos con dinero disponible: de ahí puede salir un pago. */
+/** Con qué se puede pagar una deuda: dinero disponible en pesos u otra tarjeta de crédito. */
 export async function payingAccount(ctx: Ctx, id: string) {
   const a = await getAccount(ctx, id);
-  if (a.archived || a.currency !== "MXN" || !["debito", "efectivo", "ahorro"].includes(a.type)) throw new UserError("Elige una cuenta en pesos de débito, efectivo o ahorro para pagar.");
+  if (a.archived || a.currency !== "MXN" || !["debito", "efectivo", "ahorro", "tarjeta"].includes(a.type)) throw new UserError("Elige una cuenta en pesos de débito, efectivo o ahorro, o una tarjeta de crédito.");
   return a;
 }
 
@@ -120,6 +120,7 @@ export async function createAccount(ctx: Ctx, input: AccountInput & { type: Acco
 export async function renameAccount(ctx: Ctx, id: string, input: AccountInput) {
   const { db, userId } = ctx, { name, institution } = clean(input), { type } = await getAccount(ctx, id);
   const payFrom = isDebt(type) ? input.payFromId || null : null;
+  if (payFrom === id) throw new UserError("Una deuda no se puede pagar con ella misma.");
   if (payFrom) await payingAccount(ctx, payFrom);
   await db.query("update accounts set name=$3, institution=$4, annual_rate=$5, pay_from_account_id=$6, credit_limit_cents=$7, cut_day=$8, due_day=$9 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate), payFrom, ...cardValues(type, input.card)]);
 }

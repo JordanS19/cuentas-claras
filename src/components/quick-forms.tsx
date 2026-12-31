@@ -29,18 +29,20 @@ export function CaptureForm({ kind, options }: { kind: "saldo" | "valor"; option
 }
 
 /** Traspaso guiado: aportar a una meta o pagar una deuda. Los destinos son "a:cuenta" o "g:meta". */
-export function TransferForm({ targets, sources, today, ask, legend, submit, note }: { targets: Choice[]; sources: Choice[]; today: string; ask: string; legend: string; submit: string; note?: string }) {
-  const usual = (id?: string) => sources.find((s) => s.id === targets.find((t) => t.id === id)?.from)?.id;
-  const [to, setTo] = useState(targets[0]?.id ?? ""), [from, setFrom] = useState(usual(targets[0]?.id) ?? sources[0]?.id ?? "");
+export function TransferForm({ targets, sources: all, today, ask, legend, submit, note }: { targets: Choice[]; sources: Choice[]; today: string; ask: string; legend: string; submit: string; note?: string }) {
+  const others = (id?: string) => all.filter((s) => s.id !== id);
+  const usual = (id?: string) => others(id).find((s) => s.id === targets.find((t) => t.id === id)?.from)?.id;
+  const [to, setTo] = useState(targets[0]?.id ?? ""), [from, setFrom] = useState(usual(targets[0]?.id) ?? others(targets[0]?.id)[0]?.id ?? "");
+  const sources = others(to), credit = sources.find((s) => s.id === from && s.debt);
   if (!targets.length || !sources.length) return <p>{sources.length ? "Todavía no hay a dónde mover el dinero." : "Primero agrega la cuenta de donde sale el dinero."}</p>;
   return (
     <ActionForm action={saveMovementAction} submit={submit}>
       <input type="hidden" name="type" value="traspaso" />
       <AmountField label={ask} />
-      {targets.length > 1 ? <Choices legend={legend} name="to" options={targets} value={to} onChange={(id) => { setTo(id); setFrom(usual(id) ?? from); }} /> : <input type="hidden" name="to" value={to} />}
+      {targets.length > 1 ? <Choices legend={legend} name="to" options={targets} value={to} onChange={(id) => { setTo(id); setFrom(usual(id) ?? (from !== id ? from : (others(id)[0]?.id ?? ""))); }} /> : <input type="hidden" name="to" value={to} />}
       <Choices legend="Sale de" name="from" options={sources} value={from} onChange={setFrom} />
       <label>Fecha<input type="date" name="date" required defaultValue={today} /></label>
-      <p className="hint">{note ?? "Mover dinero entre lo tuyo no cuenta como gasto."}</p>
+      <p className="hint">{credit ? `Aumenta lo que debes en ${credit.name}; tu dinero baja hasta que la pagues.` : note ?? "Mover dinero entre lo tuyo no cuenta como gasto."}</p>
     </ActionForm>
   );
 }

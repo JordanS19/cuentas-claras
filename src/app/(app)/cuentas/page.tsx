@@ -3,7 +3,7 @@ import { archiveAccountAction, setRateAction } from "@/app/actions";
 import { AccountForm } from "@/components/account-form";
 import { AsOf, Title } from "@/components/bits";
 import { CreditMeter, cardDue } from "@/components/card-line";
-import { debtChoices, payingChoices, sourceChoices } from "@/components/choices";
+import { debtChoices, payingChoices, paymentSources } from "@/components/choices";
 import { MovementForm } from "@/components/movement-form";
 import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
@@ -29,7 +29,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
     tone("disponible", own.map((a) => ({ name: a.name, detail: `${a.institution || ACCOUNT_TYPES[a.type]}${a.annualRate ? `, ${formatPercent(a.annualRate, 2)} anual` : ""}`, cents: a.valueMxn ?? 0, href: `/cuentas/${a.id}` }))),
   ];
   const map = (ratio: number, cls: string) => <div className={`map ${cls}`}>{groupedTreemap(groups, ratio).map(({ item: t, ...b }) => <div key={t.href + t.name} className="block" style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}><Link href={t.href} title={`${t.name}: ${formatMoney(t.cents)}`} aria-label={`${t.name}, ${t.detail}, ${formatMoney(t.cents)}`} style={{ "--bg": t.bg, "--ink": t.dark ? "#ffffff" : "#241a3d" } as React.CSSProperties}><span><span className="n">{t.name}</span><span className="s">{t.detail}</span></span><span className="v num">{formatMoney(t.cents)}</span></Link></div>)}</div>;
-  const pay = debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={sourceChoices(active)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>;
+  const pay = debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={paymentSources(active)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>;
   const interest = monthlyInterestMxn(debts), earned = monthlyInterestMxn(own);
   const cards = await getCards(), due = (id: string) => { const c = cards.find((x) => x.id === id); return c && cardDue(c); };
   const cost = interest > 0 && `Unos ${formatMoney(interest)} de interés al mes si no las liquidas`;

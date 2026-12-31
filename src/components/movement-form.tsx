@@ -5,7 +5,7 @@ import { deleteMovementAction, saveMovementAction } from "@/app/actions";
 import { centsToInput } from "@/domain/money";
 import type { Movement, MovementType } from "@/server/services/movements";
 import type { FormOptions } from "@/server/session";
-import { AccountSelect } from "./account-select";
+import { AccountSelect, HeldHint } from "./account-select";
 import { AmountField } from "./quick-forms";
 import { ActionButton, ActionForm } from "./ui";
 
@@ -56,6 +56,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
           <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? date ?? options.today} /></label>
           {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} accounts={spending} value={m ? (m.accountId ?? "") : account ? account : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")} />}
         </div>
+        {type !== "traspaso" && <HeldHint held={accounts.filter((a) => a.type === "inversion" && a.currency === "MXN")} />}
         <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>
           <summary>Más detalles</summary>
           <div className="form">

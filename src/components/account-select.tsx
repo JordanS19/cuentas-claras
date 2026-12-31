@@ -1,11 +1,18 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { formatMoney } from "@/domain/money";
 import type { FormOptions } from "@/server/session";
 
 type Option = FormOptions["accounts"][number];
 const isDebt = (a: Option) => a.type === "tarjeta" || a.type === "prestamo";
+
+/** Explica por qué una cuenta de inversión no aparece y cómo hacer que aparezca. */
+export function HeldHint({ held }: { held: { id: string; name: string }[] }) {
+  if (!held.length) return null;
+  return <p className="hint">¿Buscas {held.map((a, i) => <span key={a.id}>{i > 0 ? " o " : ""}<Link href={`/inversiones/${a.id}`}>{a.name}</Link></span>)}? Está como inversión. Ábrela y elige «Contarlo como disponible» para usarla aquí.</p>;
+}
 
 /** Separa tu dinero de lo que es crédito, y explica qué pasa si eliges una deuda. */
 export function AccountSelect({ label, accounts, value: initial, spending }: { label: string; accounts: Option[]; value: string; spending: boolean }) {

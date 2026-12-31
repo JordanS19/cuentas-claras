@@ -25,7 +25,11 @@ const total = async (c = ctx) => (await acc.netWorth(c)).total;
 const debit = (balance: number, c = ctx) => acc.createAccount(c, { name: `D${++n}`, institution: "", type: "debito", currency: "MXN", balance });
 const invest = (balance: number, currency: acc.Currency = "MXN") => acc.createAccount(ctx, { name: `I${++n}`, institution: "GBM", type: "inversion", currency, balance });
 
-beforeAll(async () => { db = await openDb(); });
+beforeAll(async () => {
+  db = await openDb();
+  // Las pruebas viven en TODAY; sin esto dejarían de pasar conforme avanza el calendario real.
+  await db.query(`alter table goals alter column created_at set default timestamptz '${TODAY} 12:00:00Z'`);
+});
 beforeEach(async () => { ctx = await newUser(); });
 
 describe("cuentas y movimientos", () => {
@@ -277,6 +281,17 @@ describe("pago programado de una deuda", () => {
     const [r] = await rec.listRecurrences(ctx);
     await rec.updateRecurrence(ctx, r!.id, { ...r!, type: "traspaso", toAccountId: t });
     expect((await rec.listRecurrences(ctx))[0]).toMatchObject({ type: "traspaso", categoryId: null, toAccount: "Auto" });
+  });
+  it("también se puede pagar con otra tarjeta, y no baja el disponible", async () => {
+    const { n, t } = await setup(), c = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 0 });
+    await acc.renameAccount(ctx, t, { name: "Auto", institution: "", payFromId: c });
+    await expect(acc.renameAccount(ctx, c, { name: "TC", institution: "", payFromId: c })).rejects.toThrow(/misma/);
+    await expect(pay(c, c)).rejects.toThrow(/misma/);
+    await pay(c, t);
+    expect((await forecast(ctx, "2027-01-31")).balanceOn("2027-01-31")).toBe(1_000_000);
+    const later = { ...ctx, today: "2027-01-10" };
+    await rec.processDue(later);
+    expect([await cash(n, later), await cash(t, later), await cash(c, later)]).toEqual([1_000_000, -4_700_000, -300_000]);
   });
   it("recuerda con qué cuenta se paga y lo olvida al archivarla", async () => {
     const n = await debit(0), t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 5, payFromId: n });

@@ -9,10 +9,11 @@ export function RateField({ type, value }: { type: string; value?: number | null
   if (!debt && type !== "debito" && type !== "ahorro") return null;
   return <label>{debt ? "Tasa de interés anual, en % (opcional)" : "Rendimiento anual, en % (opcional)"}<input name="annualRate" inputMode="decimal" placeholder={debt ? "45.5" : "7"} defaultValue={value ?? ""} /><small>{debt ? "Viene en tu estado de cuenta o contrato, sin IVA. Escribe 0 si es sin intereses." : "Si tu dinero genera intereses y lo puedes usar cuando quieras, como una nómina en CETES."}</small></label>;
 }
+type PaySource = { id: string; name: string; credit: boolean };
 /** De dónde sale el dinero para pagar una deuda. */
-export function PayFromField({ sources, value }: { sources: { id: string; name: string }[]; value?: string | null }) {
+export function PayFromField({ sources, value }: { sources: PaySource[]; value?: string | null }) {
   if (!sources.length) return <p className="hint">Cuando agregues una cuenta de débito, aquí podrás elegir de dónde sale el dinero para pagarla.</p>;
-  return <label>¿Con qué cuenta la pagas?<select name="payFromId" defaultValue={value ?? ""}><option value="">Sin elegir</option>{sources.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select><small>De ahí saldrá el dinero al anotar o programar un pago. No agregues la deuda también en esa cuenta.</small></label>;
+  return <label>¿Con qué cuenta la pagas?<select name="payFromId" defaultValue={value ?? ""}><option value="">Sin elegir</option>{sources.map((a) => <option key={a.id} value={a.id}>{a.name}{a.credit ? " (tarjeta de crédito)" : ""}</option>)}</select><small>De ahí saldrá el dinero al anotar o programar un pago. No agregues la deuda también en esa cuenta.</small></label>;
 }
 /** Límite y fechas de una tarjeta. */
 export function CardFields({ limit, cutDay, dueDay }: { limit?: number | null; cutDay?: number | null; dueDay?: number | null }) {
@@ -20,7 +21,7 @@ export function CardFields({ limit, cutDay, dueDay }: { limit?: number | null; c
     <div className="pair"><label>Día de corte<input name="cutDay" type="number" min={1} max={31} placeholder="12" defaultValue={cutDay ?? ""} /></label><label>Día límite de pago<input name="dueDay" type="number" min={1} max={31} placeholder="2" defaultValue={dueDay ?? ""} /></label></div>
     <small>Son días del mes y vienen en tu estado de cuenta. Con los dos calculamos cuánto pagar y para cuándo.</small></>;
 }
-export function AccountForm({ type: initial = "debito", sources = [] }: { type?: string; sources?: { id: string; name: string }[] }) {
+export function AccountForm({ type: initial = "debito", sources = [] }: { type?: string; sources?: PaySource[] }) {
   const [type, setType] = useState(initial);
   const debt = type === "tarjeta" || type === "prestamo";
   return (

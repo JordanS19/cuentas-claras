@@ -12,5 +12,7 @@ export const debtChoices = (list: Account[]): Choice[] => list.filter((a) => deb
 /** Aportar a una meta vinculada es aportar a su cuenta de inversión. Solo en pesos: otra moneda pide capturar cuánto llegó. */
 export const goalChoices = (list: Goal[]): Choice[] => list.filter((g) => !g.linkedAccount || g.linkedAccount.currency === "MXN").map((g) => ({ id: g.linkedAccountId ? `a:${g.linkedAccountId}` : `g:${g.id}`, name: g.name, cents: g.balance }));
 export const positionChoices = (list: InvestmentAccount[]): Choice[] => list.flatMap((a) => a.openPositions.map((p) => ({ id: p.id, name: p.instrument, cents: p.value, currency: a.currency })));
-/** Cuentas en pesos con las que se puede pagar una deuda. */
-export const payingChoices = (list: Account[]) => list.filter((a) => spendable(a) && a.currency === "MXN").map(({ id, name }) => ({ id, name }));
+/** Con qué se puede pagar una deuda: dinero en pesos u otra tarjeta de crédito. */
+const paying = (a: Account) => (spendable(a) || a.type === "tarjeta") && a.currency === "MXN" && !a.archived;
+export const payingChoices = (list: Account[], except?: string) => list.filter((a) => paying(a) && a.id !== except).map(({ id, name, type }) => ({ id, name, credit: type === "tarjeta" }));
+export const paymentSources = (list: Account[]): Choice[] => list.filter(paying).map((a) => ({ id: `a:${a.id}`, name: a.name, cents: a.cash, debt: a.type === "tarjeta" }));

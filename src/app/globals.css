@@ -47,7 +47,7 @@ main > section:not(.tile) { display: grid; gap: .75rem; background: var(--panel)
 .figures { display: flex; flex-wrap: wrap; gap: .875rem 1.75rem; }
 
 /* Resumen del mes */
-.halves { display: grid; grid-template-rows: 1fr 1fr; gap: 0; } .half { display: flex; flex-direction: column; gap: .875rem; min-width: 0; justify-content: space-between; } .half + .half { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; justify-content: flex-start; }
+.halves { display: grid; grid-template-rows: 1fr 1fr; gap: 0; } .half { display: flex; flex-direction: column; gap: .875rem; min-width: 0; } .half + .half { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; justify-content: space-between; }
 .halves.short { grid-template-rows: auto auto; align-content: start; }
 .versus { display: grid; gap: .875rem; } .versus .split strong { font-size: 1.125rem; } .vbar { display: block; height: 1.5rem; margin-top: .375rem; border-radius: 8px; background: var(--track); overflow: hidden; } .vbar i { display: block; height: 100%; border-radius: 8px; }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem 1rem; } .trio small { display: block; } .trio strong { font-size: clamp(1rem, 2.1vw, 1.5rem); font-weight: 600; letter-spacing: -.03em; }

@@ -11,6 +11,8 @@ import { formatMoney, formatPercent } from "@/domain/money";
 import { groupedTreemap } from "@/domain/treemap";
 import { ACCOUNT_TYPES, type Account, isDebt, listAccounts, listRates, monthlyInterestMxn, netWorth } from "@/server/services/accounts";
 import { listInvestments } from "@/server/services/investments";
+import { UnassignedNote } from "@/components/unassigned";
+import { listUnassigned } from "@/server/services/unassigned";
 import { getCards, getFormOptions, getGoals, requireCtx } from "@/server/session";
 export const metadata = { title: "Cuentas" };
 
@@ -31,7 +33,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   const map = (ratio: number, cls: string) => <div className={`map ${cls}`}>{groupedTreemap(groups, ratio).map(({ item: t, ...b }) => <div key={t.href + t.name} className="block" style={{ left: `${b.x}%`, top: `${b.y}%`, width: `${b.w}%`, height: `${b.h}%` }}><Link href={t.href} title={`${t.name}: ${formatMoney(t.cents)}`} aria-label={`${t.name}, ${t.detail}, ${formatMoney(t.cents)}`} style={{ "--bg": t.bg, "--ink": t.dark ? "#ffffff" : "#241a3d" } as React.CSSProperties}><span><span className="n">{t.name}</span><span className="s">{t.detail}</span></span><span className="v num">{formatMoney(t.cents)}</span></Link></div>)}</div>;
   const pay = debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={paymentSources(active)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>;
   const interest = monthlyInterestMxn(debts), earned = monthlyInterestMxn(own);
-  const vouchers = active.filter((a) => a.type === "vales");
+  const loose = await listUnassigned(ctx), vouchers = active.filter((a) => a.type === "vales");
   const cards = await getCards(), due = (id: string) => { const c = cards.find((x) => x.id === id); return c && cardDue(c); };
   const cost = interest > 0 && `Unos ${formatMoney(interest)} de interés al mes si no las liquidas`;
   const sum = (l: Account[]) => l.reduce((s, a) => s + (a.valueMxn ?? 0), 0);
@@ -46,6 +48,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
   return (
     <>
       <Title title="Cuentas" actions={<>{active.length > 1 && <Modal trigger="Mover dinero" title="Mover dinero" className="button quiet"><MovementForm options={options} type="traspaso" /></Modal>}<Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm sources={payingChoices(active)} categories={options.categories.filter((c) => c.type === "gasto")} /></Modal></>}>Tienes {formatMoney(have)}{worth.debts < 0 ? ` y debes ${formatMoney(-worth.debts)}` : ""}.</Title>
+      <UnassignedNote items={loose} accounts={own.filter((a) => a.currency === "MXN").map(({ id, name, type }) => ({ id, name, type }))} />
       {worth.missingRates.length > 0 && <p className="note warn">Falta el tipo de cambio de {worth.missingRates.join(" y ")}: esas cuentas no se suman. <Link href="/cuentas?vista=lista#cambio">Capturarlo</Link></p>}
       {active.length === 0 ? <p className="empty">Agrega el dinero que tienes hoy: débito, efectivo, inversiones y también lo que debes.</p> : <>
         <nav className="inline" aria-label="Vista"><Link className="chip" href="/cuentas" aria-current={list ? undefined : "true"}>Mapa</Link><Link className="chip" href="/cuentas?vista=lista" aria-current={list ? "true" : undefined}>Lista</Link></nav>

@@ -7,6 +7,7 @@ import * as auth from "@/server/services/auth";
 import * as bud from "@/server/services/budgets";
 import { cardStatuses } from "@/server/services/cards";
 import { firstMonth, monthSummary, monthlyTotals } from "@/server/services/summary";
+import { assignMovements, cashAccount, listUnassigned } from "@/server/services/unassigned";
 import * as cats from "@/server/services/categories";
 import { loadDemo } from "@/server/services/demo";
 import { forecast, lowestPoint } from "@/server/services/forecast";
@@ -249,6 +250,39 @@ describe("hacia adelante y hacia atrás", () => {
     await bud.setBudget(ctx, await cat("Ropa"), 1_000);
     for (const n of ["Ropa", "Vivienda"]) await mov.createMovement(ctx, { type: "gasto", amount: 500, date: TODAY, categoryId: await cat(n) });
     expect((await bud.spendingWithoutBudget(ctx, TODAY)).map((x) => x.name)).toEqual(["Vivienda"]);
+  });
+});
+
+describe("movimientos sin cuenta", () => {
+  const add = async (type: "gasto" | "ingreso", amount: number, date: string) => (await mov.createMovement(ctx, { type, amount, date, categoryId: await cat(type === "gasto" ? "Otros" : "Sueldo") }))!;
+  it("se suman al efectivo, creando la cuenta, aunque sean de días anteriores", async () => {
+    await debit(100_000);
+    const a = await add("ingreso", 50_000, "2026-12-10"), b = await add("gasto", 8_000, TODAY), c = await add("ingreso", 7_000, TODAY);
+    await add("ingreso", 999, "2026-12-31"); // Futuro: no se ofrece.
+    expect((await listUnassigned(ctx)).map((m) => m.id).sort()).toEqual([a, b, c].sort());
+    expect(await total()).toBe(100_000);
+    await assignMovements(ctx, [a, b], "efectivo", true);
+    expect(await acc.netWorth(ctx)).toMatchObject({ liquid: 142_000 });
+    await assignMovements(ctx, [c], "efectivo", true); // Reutiliza la misma cuenta.
+    expect((await acc.listAccounts(ctx)).filter((x) => x.type === "efectivo").map((x) => x.cash)).toEqual([49_000]);
+    expect(await listUnassigned(ctx)).toEqual([]);
+  });
+  it("si el saldo ya los incluía no cambia, y respeta límites y dueños", async () => {
+    const n = await debit(100_000), t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 5 });
+    const a = await add("ingreso", 50_000, TODAY), g = await add("gasto", 9_000, TODAY);
+    await expect(assignMovements(ctx, [g], "efectivo", true)).rejects.toThrow(/negativo/);
+    expect((await acc.listAccounts(ctx)).some((x) => x.type === "efectivo")).toBe(false);
+    await expect(assignMovements(ctx, [a], t, true)).rejects.toThrow();
+    await expect(assignMovements(await newUser(), [a], "efectivo", true)).rejects.toThrow(/al menos uno|al menos un/);
+    await assignMovements(ctx, [a], n, false);
+    expect(await cash(n)).toBe(100_000);
+    await assignMovements(ctx, [g], n, true);
+    expect(await cash(n)).toBe(91_000);
+  });
+  it("un ingreso de un día anterior cuenta en el efectivo recién creado", async () => {
+    const id = await cashAccount(ctx, "2026-12-10");
+    await mov.createMovement(ctx, { type: "ingreso", amount: 5_000, date: "2026-12-10", categoryId: await cat("Sueldo"), accountId: id });
+    expect(await cash(id)).toBe(5_000);
   });
 });
 

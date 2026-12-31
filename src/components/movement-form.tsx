@@ -55,7 +55,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
         )}
         <div className="pair" style={{ alignItems: "start" }}>
           <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? date ?? options.today} /></label>
-          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} category={category} keep={Boolean(m?.categoryId && m.categoryId === category)} accounts={spending} value={m ? (m.accountId ?? "") : account ? account : type === "gasto" && spending.some((a) => a.id === options.lastAccountId && a.type !== "vales") ? options.lastAccountId : (spending.find((a) => a.type !== "vales" && (type === "gasto" || !["tarjeta", "prestamo"].includes(a.type)))?.id ?? "")} />}
+          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} category={category} keep={Boolean(m?.categoryId && m.categoryId === category)} accounts={spending} value={m ? (m.accountId ?? "") : account ? account : type === "gasto" && spending.some((a) => a.id === options.lastAccountId && a.type !== "vales") ? options.lastAccountId : (spending.find((a) => a.type !== "vales" && (type === "gasto" || !["tarjeta", "prestamo"].includes(a.type)))?.id ?? (type === "ingreso" ? "efectivo" : ""))} />}
         </div>
         {type !== "traspaso" && <HeldHint held={accounts.filter((a) => a.type === "inversion" && a.currency === "MXN")} />}
         <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>

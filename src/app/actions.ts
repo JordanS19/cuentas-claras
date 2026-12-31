@@ -18,6 +18,7 @@ import { loadDemo, openDemo } from "@/server/services/demo";
 import { type ImportSummary, decodeText, importMovements, previewImport } from "@/server/services/import";
 import { type SessionFile, parseSessionFile, replaceData } from "@/server/services/snapshot";
 import * as files from "@/server/session-files";
+import { assignMovements, cashAccount } from "@/server/services/unassigned";
 import * as goals from "@/server/services/goals";
 import * as investments from "@/server/services/investments";
 import * as movements from "@/server/services/movements";
@@ -135,6 +136,13 @@ export async function importAction(f: FormData): Promise<Result> {
 }
 
 /* ---------- Movimientos ---------- */
+/** «Efectivo» se puede elegir en un ingreso aunque la cuenta todavía no exista. */
+async function withCash<T extends { type: string }>(c: Ctx, f: FormData, date: string, build: (f: FormData) => T): Promise<T> {
+  if (text(f, "accountId") !== "efectivo" || text(f, "type") !== "ingreso") return build(f);
+  f.set("accountId", ""); build(f); // Valida lo demás antes de crear la cuenta.
+  f.set("accountId", await cashAccount(c, isISODate(date) ? date : c.today));
+  return build(f);
+}
 function movementInput(f: FormData): movements.MovementInput {
   const type = pick(f, "type", ["gasto", "ingreso", "traspaso"] as const);
   const base = { type, amount: parseMoney(f.get("amount")), date: text(f, "date"), description: text(f, "description") };
@@ -145,7 +153,7 @@ function movementInput(f: FormData): movements.MovementInput {
 }
 export async function saveMovementAction(f: FormData): Promise<Result> {
   return run(async (c) => {
-    const input = movementInput(f), key = optional(f, "id");
+    const input = await withCash(c, f, text(f, "date"), movementInput), key = optional(f, "id");
     if (key) { await movements.updateMovement(c, key, input); return "Cambios guardados"; }
     await movements.createMovement(c, input);
     return { gasto: "Gasto registrado", ingreso: "Ingreso registrado", traspaso: "Traspaso registrado" }[input.type];
@@ -154,13 +162,20 @@ export async function saveMovementAction(f: FormData): Promise<Result> {
 export async function deleteMovementAction(f: FormData): Promise<Result> { return run(async (c) => { await movements.deleteMovement(c, id(f)); return { message: "Movimiento eliminado", undoId: id(f) }; }); }
 export async function restoreMovementAction(f: FormData): Promise<Result> { return run(async (c) => { await movements.restoreMovement(c, id(f)); return "Movimiento recuperado"; }); }
 
+export async function assignMovementsAction(f: FormData): Promise<Result> {
+  return run(async (c) => {
+    const target = text(f, "accountId"), { count, account } = await assignMovements(c, f.getAll("movementId").map((v) => uuid(String(v))), target === "efectivo" ? target : uuid(target), pick(f, "add", ["si", "no"] as const) === "si");
+    return count === 1 ? `Movimiento guardado en ${account}` : `${count} movimientos guardados en ${account}`;
+  });
+}
+
 /* ---------- Programados ---------- */
 const FREQUENCIES = ["semanal", "quincenal", "mensual", "anual"] as const satisfies readonly Frequency[];
 export async function saveRecurrenceAction(f: FormData): Promise<Result> {
   return run(async (c) => {
     const key = optional(f, "id");
     const type = pick(f, "type", ["gasto", "ingreso", "traspaso"] as const);
-    const input = { type, amount: parseMoney(f.get("amount")), categoryId: type === "traspaso" ? null : id(f, "categoryId"), accountId: optional(f, "accountId"), toAccountId: optional(f, "toAccountId"), description: text(f, "description"), frequency: pick(f, "frequency", FREQUENCIES), nextDate: text(f, "nextDate"), endDate: text(f, "endDate") || null };
+    const input = await withCash(c, f, c.today, (f) => ({ type, amount: parseMoney(f.get("amount")), categoryId: type === "traspaso" ? null : id(f, "categoryId"), accountId: optional(f, "accountId"), toAccountId: optional(f, "toAccountId"), description: text(f, "description"), frequency: pick(f, "frequency", FREQUENCIES), nextDate: text(f, "nextDate"), endDate: text(f, "endDate") || null }));
     if (key) await recurrences.updateRecurrence(c, key, input); else await recurrences.createRecurrence(c, input);
     return key ? "Cambios guardados" : type === "traspaso" ? "Pago programado" : "Movimiento programado";
   });

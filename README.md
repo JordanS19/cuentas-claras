@@ -63,12 +63,13 @@ Tus datos no se tocan: `.data/` no está en Git, y los cambios de la base se apl
 |---|---|
 | Calculadora de neto | CAL-01 a CAL-11 |
 | Movimientos, categorías y programados | MOV-01 a MOV-11 |
+| Resumen del mes, en Movimientos | RES-01 a RES-09 |
 | Presupuestos | PRE-01 a PRE-08 |
 | Metas, simulador y proyecciones | MET-01 a MET-09 |
 | Cuentas, inversiones y patrimonio | INV-01 a INV-10 |
 | Calendario con proyección de saldo y mapa de cuentas | Ideas nuevas del rediseño |
 
-Fuera de esta versión, a propósito: resúmenes mensuales (RES) y todo el P1.
+Fuera de esta versión, a propósito: todo el P1.
 
 ## Cómo está organizada
 
@@ -89,6 +90,7 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 - **Saldos**: último saldo capturado más los movimientos posteriores. Un movimiento con fecha anterior al saldo capturado no lo cambia, porque ese saldo ya lo incluye.
 - **Metas**: aportar es un traspaso. Baja la cuenta, sube la meta y el patrimonio queda igual.
 - **Lo que queda al mes** (para avisar si alcanza para las metas): promedio de hasta 6 meses cerrados si hay al menos 3; con menos, lo programado (ingresos − gastos − mensualidades de préstamos). El mes en curso no se usa. El pago de tarjetas no se resta porque sus compras ya son gastos.
+- **Resumen del mes**: el mes en curso va hasta hoy y se compara contra los mismos días del mes anterior. Los traspasos no son gasto ni ingreso, y lo pagado con vales va aparte. Las cifras salen de `src/server/services/summary.ts`, para que el chatbot de P1 use las mismas.
 - **Presupuestos**: se repiten cada mes desde el mes elegido (hasta 24 adelante) o son para uno solo. Los meses pasados no se editan.
 - **Interés**: compuesto mensual con tasa anual *efectiva*, `r = (1 + i)^(1/12) − 1`, y aportaciones a fin de mes. Los escenarios usan ±3 puntos.
 - **Programados**: se registran al abrir la app; si pasaron varias fechas, se ponen al corriente.

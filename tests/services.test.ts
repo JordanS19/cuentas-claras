@@ -6,6 +6,7 @@ import * as acc from "@/server/services/accounts";
 import * as auth from "@/server/services/auth";
 import * as bud from "@/server/services/budgets";
 import { cardStatuses } from "@/server/services/cards";
+import { firstMonth, monthSummary, monthlyTotals } from "@/server/services/summary";
 import * as cats from "@/server/services/categories";
 import { loadDemo } from "@/server/services/demo";
 import { forecast, lowestPoint } from "@/server/services/forecast";
@@ -248,6 +249,44 @@ describe("hacia adelante y hacia atrás", () => {
     await bud.setBudget(ctx, await cat("Ropa"), 1_000);
     for (const n of ["Ropa", "Vivienda"]) await mov.createMovement(ctx, { type: "gasto", amount: 500, date: TODAY, categoryId: await cat(n) });
     expect((await bud.spendingWithoutBudget(ctx, TODAY)).map((x) => x.name)).toEqual(["Vivienda"]);
+  });
+});
+
+describe("resumen del mes", () => {
+  const add = async (type: "gasto" | "ingreso", amount: number, date: string, category: string, accountId: string | null = null, c = ctx) => mov.createMovement(c, { type, amount, date, categoryId: await cat(category, c), accountId });
+  it("totales, categorías, los 5 mayores y comparación contra los mismos días", async () => {
+    await add("ingreso", 1_000_000, "2026-12-01", "Sueldo"); await add("gasto", 300_000, "2026-12-05", "Vivienda"); await add("gasto", 60_000, "2026-12-06", "Restaurantes"); await add("gasto", 40_000, "2026-12-29", "Restaurantes");
+    for (const x of [100, 200, 300, 400]) await add("gasto", x, "2026-12-07", "Otros");
+    await add("gasto", 999, "2026-12-30", "Otros"); // Futuro: todavía no cuenta.
+    await add("gasto", 50_000, "2026-11-29", "Restaurantes"); await add("gasto", 70_000, "2026-11-30", "Ropa"); await add("gasto", 20_000, "2026-11-02", "Ropa"); await add("ingreso", 500_000, "2026-11-15", "Sueldo");
+    const s = await monthSummary(ctx, "2026-12-15");
+    expect(s).toMatchObject({ open: true, to: TODAY, income: 1_000_000, expenses: 401_000, balance: 599_000, left: 599_000, previous: { to: "2026-11-29", income: 500_000, expenses: 70_000, any: true } });
+    expect(s.spentPercent).toBeCloseTo(40.1);
+    expect(s.categories.map((c) => [c.name, c.amount, c.previous])).toEqual([["Vivienda", 300_000, 0], ["Restaurantes", 100_000, 50_000], ["Otros", 1_000, 0], ["Ropa", 0, 20_000]]);
+    expect(s.categories.reduce((t, c) => t + c.amount, 0)).toBe(s.expenses);
+    expect(s.top.map((m) => m.amount)).toEqual([300_000, 60_000, 40_000, 400, 300]);
+    const nov = await monthSummary(ctx, "2026-11-01");
+    expect(nov).toMatchObject({ open: false, to: "2026-11-30", expenses: 140_000, previous: { any: false } });
+    expect(await monthlyTotals(ctx, "2026-10-01", "2026-12-01")).toEqual([{ month: "2026-10-01", income: 0, expenses: 0 }, { month: "2026-11-01", income: 500_000, expenses: 140_000 }, { month: "2026-12-01", income: 1_000_000, expenses: 401_000 }]);
+    expect(await firstMonth(ctx)).toBe("2026-11-01");
+    const other = await newUser();
+    expect(await monthSummary(other, TODAY)).toMatchObject({ any: false, income: 0, categories: [], spentPercent: null });
+  });
+  it("separa metas, inversiones, préstamos y vales; una inversión vinculada cuenta una sola vez", async () => {
+    const n = await debit(1_000_000), v = await acc.createAccount(ctx, { name: "Edenred", institution: "", type: "vales", currency: "MXN", balance: 100_000, voucherCategories: [await cat("Supermercado")] });
+    const i = await invest(0), linked = await invest(0), l = await acc.createAccount(ctx, { name: "Auto", institution: "", type: "prestamo", currency: "MXN", balance: 900_000 }), t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 5_000 });
+    const g = await goals.createGoal(ctx, { name: "Viaje", kind: "ahorro", target: 1_000_000, targetDate: "2028-01-01", annualRate: 0, initial: 0, initialInAccount: false, linkedAccountId: null });
+    await goals.createGoal(ctx, { name: "Retiro", kind: "inversion", target: 1_000_000, targetDate: "2030-01-01", annualRate: 9, initial: 0, initialInAccount: true, linkedAccountId: linked });
+    const move = (amount: number, o: object) => mov.createMovement(ctx, { type: "traspaso", amount, date: TODAY, ...o });
+    await add("ingreso", 500_000, TODAY, "Sueldo", n); await add("gasto", 10_000, TODAY, "Supermercado", n);
+    await add("ingreso", 180_000, TODAY, "Otros ingresos", v); await add("gasto", 30_000, TODAY, "Supermercado", v);
+    await move(50_000, { accountId: n, goalId: g }); await move(8_000, { fromGoalId: g, toAccountId: n });
+    await move(20_000, { accountId: n, toAccountId: i }); await move(7_000, { accountId: n, toAccountId: linked }); await move(9_000, { accountId: null, toAccountId: i });
+    await move(15_000, { accountId: n, toAccountId: l }); await move(5_000, { accountId: n, toAccountId: t });
+    const s = await monthSummary(ctx, TODAY);
+    expect(s).toMatchObject({ income: 500_000, expenses: 10_000, vouchers: 30_000, toGoals: 49_000, toInvestments: 20_000, toLoans: 15_000, left: 490_000 - 84_000 });
+    expect(s.categories.map((c) => c.amount)).toEqual([10_000]);
+    expect(await mov.countMovements(ctx, { type: "gasto", noVouchers: true })).toBe(1);
   });
 });
 

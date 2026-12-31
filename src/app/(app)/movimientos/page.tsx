@@ -4,6 +4,7 @@ import { ImportForm } from "@/components/import-form";
 import { MovementForm } from "@/components/movement-form";
 import { MovementList } from "@/components/movement-list";
 import { RecurrenceForm } from "@/components/recurrence-form";
+import { MovementViews } from "@/components/summary-bits";
 import { Modal } from "@/components/ui";
 import { addDays, formatDate } from "@/domain/dates";
 import { formatMoney } from "@/domain/money";
@@ -12,24 +13,26 @@ import { type Movement, type MovementFilter, countMovements, listMovements } fro
 import { getAccounts, getFormOptions, requireCtx } from "@/server/session";
 
 export const metadata = { title: "Movimientos" };
-const PAGE = 50, KEYS = ["desde", "hasta", "tipo", "categoria", "cuenta", "buscar"];
+const PAGE = 50, KEYS = ["desde", "hasta", "tipo", "categoria", "cuenta", "buscar", "vales"];
 export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = await searchParams, q = (k: string) => (typeof raw[k] === "string" ? raw[k] : "");
   const ctx = await requireCtx(), options = await getFormOptions();
-  const filter: MovementFilter = { from: q("desde"), to: q("hasta"), type: q("tipo"), categoryId: q("categoria"), accountId: q("cuenta"), text: q("buscar") };
+  const filter: MovementFilter = { from: q("desde"), to: q("hasta"), type: q("tipo"), categoryId: q("categoria"), accountId: q("cuenta"), text: q("buscar"), noVouchers: q("vales") === "no" };
   const page = Math.max(1, Math.trunc(Number(q("pagina"))) || 1);
   const [items, count, ahead] = await Promise.all([listMovements(ctx, filter, PAGE, (page - 1) * PAGE), countMovements(ctx, filter), forecast(ctx, addDays(ctx.today, 60), await getAccounts())]);
-  const active = Object.values(filter).some(Boolean), advanced = Boolean(filter.from || filter.to || filter.categoryId || filter.accountId);
+  const active = Object.values(filter).some(Boolean), advanced = Boolean(filter.from || filter.to || filter.categoryId || filter.accountId || filter.noVouchers);
   const query = (extra: Record<string, string>) => new URLSearchParams(Object.entries({ ...Object.fromEntries(KEYS.map((k) => [k, q(k)])), ...extra }).filter(([, v]) => v)).toString();
   const days: { date: string; items: Movement[] }[] = [];
   for (const m of items) { if (days.at(-1)?.date !== m.date) days.push({ date: m.date, items: [] }); days.at(-1)!.items.push(m); }
   return (
     <>
-      <Title title="Movimientos" actions={<><Modal trigger="Mover dinero" title="Mover dinero" className="button quiet"><MovementForm options={options} type="traspaso" /></Modal><Modal trigger="Agregar ingreso" title="Agregar ingreso" className="button quiet"><MovementForm options={options} type="ingreso" /></Modal><Modal trigger="Agregar gasto" title="Agregar gasto"><MovementForm options={options} type="gasto" /></Modal></>}>{count.toLocaleString("en-US")} {count === 1 ? "movimiento" : "movimientos"}{active ? " con estos filtros" : ""}</Title>
+      <Title title="Movimientos" actions={<><Modal trigger="Mover dinero" title="Mover dinero" className="button quiet"><MovementForm options={options} type="traspaso" /></Modal><Modal trigger="Agregar ingreso" title="Agregar ingreso" className="button quiet"><MovementForm options={options} type="ingreso" /></Modal><Modal trigger="Agregar gasto" title="Agregar gasto"><MovementForm options={options} type="gasto" /></Modal></>}>{count.toLocaleString("en-US")} {count === 1 ? "movimiento" : "movimientos"}{active ? ` con estos filtros${filter.noVouchers ? ", sin compras con vales" : ""}` : ""}</Title>
+      <MovementViews current="lista" />
       <form className="filters" key={query({})}>
         <div className="search inline" style={{ flexWrap: "nowrap" }}><input type="search" name="buscar" aria-label="Buscar movimientos" defaultValue={filter.text} placeholder="Buscar: despensa, concierto…" /><button className="button quiet">Buscar</button></div>
         <nav className="inline" aria-label="Tipo de movimiento">{[["", "Todos"], ["gasto", "Gastos"], ["ingreso", "Ingresos"], ["traspaso", "Traspasos"]].map(([v, l]) => <Link key={l} className="chip" href={`/movimientos?${query({ tipo: v! })}`} aria-current={(filter.type ?? "") === v ? "true" : undefined} scroll={false}>{l}</Link>)}</nav>
         {filter.type && <input type="hidden" name="tipo" value={filter.type} />}
+        {filter.noVouchers && <input type="hidden" name="vales" value="no" />}
         <details open={advanced}><summary>Más filtros</summary><div className="fields four">
           <label>Desde<input type="date" name="desde" defaultValue={filter.from} /></label><label>Hasta<input type="date" name="hasta" defaultValue={filter.to} /></label>
           <label>Categoría<select name="categoria" defaultValue={filter.categoryId}><option value="">Todas</option>{options.categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>

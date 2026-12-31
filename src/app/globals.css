@@ -46,6 +46,15 @@ main > section:not(.tile) { display: grid; gap: .75rem; background: var(--panel)
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: 1rem 2rem; margin: 0; } .facts dt { color: var(--soft); font-size: .875rem; } .facts dd { margin: 0; font-weight: 600; }
 .figures { display: flex; flex-wrap: wrap; gap: .875rem 1.75rem; }
 
+/* Resumen del mes */
+.halves { display: grid; grid-template-rows: 1fr 1fr; gap: 0; } .half { display: flex; flex-direction: column; gap: .875rem; min-width: 0; justify-content: space-between; } .half + .half { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; justify-content: flex-start; }
+.trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem 1rem; } .trio small { display: block; } .trio strong { font-size: clamp(1rem, 2.1vw, 1.5rem); font-weight: 600; letter-spacing: -.03em; }
+.catsplit { display: flex; gap: 3px; flex: 1 1 1.625rem; min-height: 1.625rem; max-height: 5rem; } .catsplit i { min-width: 3px; border-radius: 6px; }
+.mrow.cat { text-decoration: none; } .mrow.cat .grow { gap: .3125rem; } .mrow.cat .swatch { height: 3.25rem; } .catbar { display: block; height: .5rem; border-radius: 4px; background: var(--track); overflow: hidden; } .catbar i { display: block; height: 100%; background: var(--fill); border-radius: 4px; }
+.mbars { display: flex; gap: .375rem; height: 14rem; } .mbars a { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: .375rem; text-align: center; text-decoration: none; position: relative; border-radius: 8px; padding: .5rem .25rem .25rem; } .mbars a:hover, .mbars a[aria-current] { background: var(--lift); } .mbars a[aria-current] > small { color: var(--ink); font-weight: 600; }
+.pairbars { flex: 1; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-bottom: 1px solid var(--line); } .pairbars i { flex: 0 1 1.5rem; border-radius: 4px 4px 0 0; } .income { background: #c9b6ff; } .expense { background: #ffb38a; } .legend .dot { margin-right: .4375rem; border-radius: 4px; vertical-align: -1px; }
+.mbars .tip { display: none; z-index: 2; text-align: left; top: auto; bottom: calc(100% - 1.5rem); left: 50%; transform: translateX(-50%); } .mbars a:hover .tip, .mbars a:focus-visible .tip { display: block; } .mbars a:first-child .tip { left: 0; transform: none; } .mbars a:last-child .tip { left: auto; right: 0; transform: none; }
+
 /* Medidores */
 .meter { height: .625rem; background: var(--track); border-radius: 5px; overflow: hidden; } .meter span { display: block; height: 100%; background: var(--fill); } .meter.over span { background: var(--hot); } .meter.thick { height: 1.625rem; border-radius: 8px; }
 .tubes { display: flex; gap: .875rem; align-items: flex-end; flex-grow: 1; } .tubes > a { flex: 1 1 0; min-width: 0; max-width: 11rem; text-align: center; font-size: .8125rem; text-decoration: none; color: inherit; overflow-wrap: anywhere; } .tubes .tube { width: 100%; height: 9.375rem; margin-bottom: .5rem; }
@@ -97,6 +106,7 @@ dialog { border: 0; border-radius: 16px; background: #f3efff; padding: 1.75rem; 
   .bottom { display: grid; grid-template-columns: .8fr 1.25fr .95fr .8fr .8fr; position: fixed; inset: auto 0 0; z-index: 10; background: var(--deep); padding: .25rem .5rem calc(.25rem + env(safe-area-inset-bottom)); text-align: center; font-size: .8125rem; } .bottom a { padding: 1rem 0; text-decoration: none; } .bottom a[aria-current] { color: var(--peach); font-weight: 600; text-decoration: underline; }
   main#contenido { padding: .75rem 1rem 6.5rem; } .toaster { bottom: 5rem; } h1 { font-size: 1.75rem; } .title .button:last-child { order: -1; }
   .home .moves { order: 1; } .home .top-row { order: 0; } .home { display: flex; flex-direction: column; } .home > .mosaic { display: contents; } .home .worth { order: 0; flex: none; } .home .moves { order: 1; } .home .stack.even { order: 2; } .home .budgets { order: 3; } .home .goals { order: 4; } .home .invested { order: 5; } .home .tile, .home .stack { flex: none; }
+  .home .halves { display: grid; grid-template-rows: auto auto; }
   .tubes { gap: .5rem; } .tubes > a { font-size: .6875rem; hyphens: auto; } .tubes .tube { height: 6rem; }
   .month.far { display: none; } .month { padding: .5rem .625rem; } .month .full { display: none; } .month .short { display: inline; }
   .fields.four { grid-template-columns: repeat(2, minmax(0, 1fr)); } .map.wide-map { display: none; } .map.tall { display: block; } .calendar { display: none; } .agenda { display: flex; flex-direction: column; } .cell-panel { display: none !important; }

@@ -29,7 +29,7 @@ const SELECT = `select m.id, m.type, m.amount_cents as amount, m.received_cents 
   from movements m left join categories c on c.id=m.category_id left join accounts a on a.id=m.account_id
   left join accounts b on b.id=m.to_account_id left join goals g on g.id=m.goal_id left join goals h on h.id=m.from_goal_id`;
 
-export interface MovementFilter { from?: string; to?: string; type?: string; categoryId?: string; accountId?: string; goalId?: string; text?: string }
+export interface MovementFilter { from?: string; to?: string; type?: string; categoryId?: string; accountId?: string; goalId?: string; text?: string; noVouchers?: boolean }
 
 function where(ctx: Ctx, f: MovementFilter) {
   const params: unknown[] = [ctx.userId];
@@ -40,6 +40,7 @@ function where(ctx: Ctx, f: MovementFilter) {
   if (f.type && ["gasto", "ingreso", "traspaso"].includes(f.type)) add((n) => `m.type = ${n}`, f.type);
   if (f.categoryId) add((n) => `m.category_id::text = ${n}`, f.categoryId);
   if (f.accountId) add((n) => `${n} in (m.account_id::text, m.to_account_id::text)`, f.accountId);
+  if (f.noVouchers) sql.push("a.type is distinct from 'vales'");
   if (f.goalId) add((n) => `${n} in (m.goal_id::text, m.from_goal_id::text)`, f.goalId);
   if (f.text?.trim()) {
     const escaped = f.text.trim().replace(/[\\%_]/g, "\\$&");
@@ -48,9 +49,9 @@ function where(ctx: Ctx, f: MovementFilter) {
   return { sql: sql.join(" and "), params };
 }
 
-export async function listMovements(ctx: Ctx, filter: MovementFilter = {}, limit = 100, offset = 0) {
+export async function listMovements(ctx: Ctx, filter: MovementFilter = {}, limit = 100, offset = 0, order: "fecha" | "monto" = "fecha") {
   const w = where(ctx, filter);
-  return ctx.db.query<Movement>(`${SELECT} where ${w.sql} order by m.date desc, m.created_at desc limit ${Math.trunc(limit)} offset ${Math.trunc(offset)}`, w.params);
+  return ctx.db.query<Movement>(`${SELECT} where ${w.sql} order by ${order === "monto" ? "m.amount_cents desc, " : ""}m.date desc, m.created_at desc limit ${Math.trunc(limit)} offset ${Math.trunc(offset)}`, w.params);
 }
 export async function countMovements(ctx: Ctx, filter: MovementFilter = {}) {
   const w = where(ctx, filter);

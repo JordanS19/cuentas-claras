@@ -20,6 +20,8 @@ export const listOverrides = ({ db, userId }: Ctx) =>
 export const overrideKey = (recurrenceId: string, date: ISODate) => `${recurrenceId} ${date}`;
 export const overrideMap = (list: Override[]) => new Map(list.map((o) => [overrideKey(o.recurrenceId, o.date), o]));
 
+/** Veces al mes, en promedio. */
+export const PER_MONTH = { semanal: 52 / 12, quincenal: 2, mensual: 1, anual: 1 / 12 };
 /** Ya no quedan fechas por registrar. */
 export const hasEnded = (r: Pick<Recurrence, "nextDate" | "endDate">) => r.endDate !== null && r.nextDate > r.endDate;
 export interface RecurrenceInput {

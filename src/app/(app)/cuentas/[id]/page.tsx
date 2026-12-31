@@ -6,15 +6,17 @@ import { AsOf } from "@/components/bits";
 import { MovementForm } from "@/components/movement-form";
 import { MovementList } from "@/components/movement-list";
 import { CreditMeter, cardDue } from "@/components/card-line";
+import { DebtSimulator } from "@/components/debt-simulator";
 import { debtChoices, payingChoices, paymentSources } from "@/components/choices";
 import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { RecurrenceForm } from "@/components/recurrence-form";
 import { ActionButton, ActionForm, Modal } from "@/components/ui";
-import { formatDate } from "@/domain/dates";
+import { addMonths, formatDate } from "@/domain/dates";
+import { VAT } from "@/domain/debt";
 import { formatMoney, formatPercent } from "@/domain/money";
 import { ACCOUNT_TYPES, balanceHistory, isDebt, listAccounts } from "@/server/services/accounts";
 import { listMovements } from "@/server/services/movements";
-import { hasEnded, listRecurrences } from "@/server/services/recurrences";
+import { PER_MONTH, hasEnded, listRecurrences } from "@/server/services/recurrences";
 import { getCards, getFormOptions, requireCtx } from "@/server/session";
 export const metadata = { title: "Cuenta" };
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
@@ -25,6 +27,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const [history, items, options, scheduled] = await Promise.all([balanceHistory(ctx, id), listMovements(ctx, { accountId: id }, 30), getFormOptions(), listRecurrences(ctx)]);
   const payments = scheduled.filter((r) => r.toAccountId === id && r.active && !hasEnded(r));
   const card = (await getCards()).find((c) => c.id === id), incomplete = card && (!a.creditLimit || !a.cutDay || !a.dueDay);
+  const monthlyPay = payments.length ? Math.round(payments.reduce((s, r) => s + r.amount * PER_MONTH[r.frequency], 0)) : null;
   const late = card?.pending && !card.pending.overdue && payments[0] && payments[0].nextDate > card.pending.due;
   const spendCats = options.categories.filter((c) => c.type === "gasto"), vales = a.type === "vales";
   return (
@@ -49,11 +52,12 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       {a.annualRate === 0 && <p>Sin intereses.</p>}
       {!isDebt(a.type) && a.annualRate !== null && <section className="tile lilac"><h2>{formatPercent(a.annualRate, 2)} de rendimiento anual</h2><p>{a.monthlyInterest > 0 ? <>Con tu saldo de hoy genera unos <strong className="num">{formatMoney(a.monthlyInterest, a.currency)}</strong> al mes, y lo puedes usar cuando quieras.</> : "Sin saldo no genera intereses."}</p><small>Es un estimado, antes de impuestos, y no se suma solo: cuando te depositen los intereses, agrégalos como ingreso o actualiza el saldo.</small></section>}
       {isDebt(a.type) && a.annualRate !== null && a.annualRate > 0 && <section className="tile lilac"><h2>{formatPercent(a.annualRate, 2)} de interés anual</h2>
-        {a.monthlyInterest > 0 ? <><p>Con lo que debes hoy, son unos <strong className="num">{formatMoney(a.monthlyInterest, a.currency)}</strong> de interés al mes. Paga más que eso para que la deuda baje.</p><small>Es un estimado, sin IVA ni comisiones, y no se suma a tu deuda: al recibir tu estado de cuenta, actualiza el saldo.{a.type === "tarjeta" ? " Las tarjetas normalmente no cobran interés si pagas a tiempo el total para no generar intereses." : ""}</small></> : <p>Hoy no debes nada, así que no genera interés.</p>}</section>}
+        {a.monthlyInterest > 0 ? <><p>Con lo que debes hoy, son unos <strong className="num">{formatMoney(a.monthlyInterest, a.currency)}</strong> de interés al mes, o {formatMoney(Math.round(a.monthlyInterest * (1 + VAT)), a.currency)} si te cobran IVA. Paga más que eso para que la deuda baje. <a href="#simular">Simula tus pagos</a></p><small>Es un estimado, sin comisiones, y no se suma a tu deuda: al recibir tu estado de cuenta, actualiza el saldo.{a.type === "tarjeta" ? " Las tarjetas normalmente no cobran interés si pagas a tiempo el total para no generar intereses." : ""}</small></> : <p>Hoy no debes nada, así que no genera interés.</p>}</section>}
       {isDebt(a.type) && !a.archived && <section className="tile"><h2>Cómo la pagas</h2><p>{a.payFrom ? all.find((x) => x.id === a.payFromId)?.type === "tarjeta" ? <>La pagas con tu tarjeta <strong>{a.payFrom}</strong>. Al pagar, baja lo que debes aquí y aumenta lo que debes en ella.</> : <>El dinero sale de <strong>{a.payFrom}</strong>. Al pagar, baja {a.payFrom} y baja lo que debes aquí; no lo registres también como gasto.</> : <>Todavía no dices con qué cuenta la pagas. Elígela en Editar.</>}</p>
         {payments.length > 0 && <ul className="rows plain">{payments.map((r) => <li key={r.id}><span className="grow">Próximo pago: {formatDate(r.nextDate)}<small>Sale de {r.account}</small></span><strong className="num">{formatMoney(r.amount)}</strong></li>)}</ul>}
         {a.currency === "MXN" && <div className="inline"><Modal trigger="Anotar pago" title={`Pago de ${a.name}`} className="button quiet"><TransferForm targets={debtChoices([a])} sources={paymentSources(active)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>
           {payments.length ? <Link className="button quiet" href="/programados">Ver pagos programados</Link> : <Modal trigger="Programar pago" title={`Programar pago de ${a.name}`} className="button quiet"><RecurrenceForm options={options} debt={id} /></Modal>}</div>}</section>}
+      {isDebt(a.type) && !a.archived && a.value < 0 && <DebtSimulator debt={{ id, name: a.name, currency: a.currency, owed: -a.value, rate: a.annualRate, card: a.type === "tarjeta" }} first={payments[0]?.nextDate ?? card?.nextDue ?? addMonths(ctx.today, 1)} current={monthlyPay} scheduled={payments[0] ?? null} options={options} />}
       <section><h2>Movimientos</h2>{items.length ? <><MovementList movements={items} options={options} /><p><Link href={`/movimientos?cuenta=${id}`}>Ver todos los de esta cuenta</Link></p></> : <p className="empty">Esta cuenta aún no tiene movimientos.</p>}</section>
       <section><h2>Saldos capturados</h2><ul className="rows">{history.map((h) => <li key={h.id}><span className="grow">{formatDate(h.as_of)}</span><span className="num">{formatMoney(sign * h.balance, a.currency)}</span></li>)}</ul></section></>
   );

@@ -4,7 +4,7 @@ import { UserError, formatMoney } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
 import { type Account, listAccounts } from "./accounts";
 import { createMovement } from "./movements";
-import { hasEnded, listRecurrences } from "./recurrences";
+import { PER_MONTH, hasEnded, listRecurrences } from "./recurrences";
 
 export type GoalKind = "ahorro" | "inversion";
 interface Row {
@@ -111,7 +111,6 @@ export interface MonthlyMargin {
   source: "historial" | "programado"; months: number;
 }
 const ENOUGH_MONTHS = 3;
-const PER_MONTH = { semanal: 52 / 12, quincenal: 2, mensual: 1, anual: 1 / 12 };
 
 /**
  * Cuánto queda al mes. Con 3 meses cerrados o más manda lo registrado. Con menos historial manda lo programado,

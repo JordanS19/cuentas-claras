@@ -1,3 +1,4 @@
+import { monthlyDebtRate, paymentFor, payoff } from "@/domain/debt";
 import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { addMonths, fullMonthsBetween, nextOccurrence, todayIn } from "@/domain/dates";
@@ -137,5 +138,32 @@ describe("dinero y fechas", () => {
     expect(fullMonthsBetween("2026-01-15", "2026-03-14")).toBe(1);
     expect(addMonths("2026-12-31", 2)).toBe("2027-02-28");
     expect(todayIn("America/Hermosillo", new Date("2027-01-01T05:00:00Z"))).toBe("2026-12-31");
+  });
+});
+
+describe("pago de deudas", () => {
+  it("coincide con la fórmula de anualidad y cuadra al centavo", () => {
+    // $100,000 al 12% nominal en 12 meses: 8,884.88 al mes (valor estándar de una anualidad al 1% mensual).
+    const pay = paymentFor(10_000_000, 12, 12, false), p = payoff(10_000_000, pay, 12, false)!;
+    expect(Math.abs(pay - 888_488)).toBeLessThanOrEqual(1);
+    expect(p.months).toBe(12);
+    expect(p.total).toBe(10_000_000 + p.interest);
+    expect(p.schedule.at(-1)!.balance).toBe(0);
+    expect(p.schedule.reduce((s, x) => s + x.paid, 0)).toBe(p.total);
+  });
+  it("suma el IVA, acepta tasa cero y detecta pagos que no alcanzan", () => {
+    expect(monthlyDebtRate(60, true)).toBeCloseTo(0.058);
+    expect(payoff(100_000, 30_000, 0, true)).toMatchObject({ months: 4, interest: 0, last: 10_000 });
+    expect(payoff(100_000, 5_000, 60, false)).toBeNull();
+    expect(payoff(100_000, 5_001, 60, false)).not.toBeNull();
+    expect(payoff(100_000, 5_001, 60, true)).toBeNull();
+    expect(payoff(100_000, 200_000, 60, false)).toMatchObject({ months: 1, interest: 5_000, last: 105_000 });
+  });
+  it("el pago calculado termina justo en el plazo, con cualquier combinación", () => {
+    for (const b of [50_000, 14_852_908, 37_000_000]) for (const n of [1, 7, 24, 60, 240]) for (const r of [0, 14.5, 65]) {
+      const pay = paymentFor(b, n, r, true);
+      expect(payoff(b, pay, r, true)!.months).toBeLessThanOrEqual(n);
+      if (r && n <= 24) expect(payoff(b, pay - 2, r, true)?.months ?? Infinity).toBeGreaterThan(n);
+    }
   });
 });

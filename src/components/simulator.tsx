@@ -8,7 +8,7 @@ import { LineChart } from "./chart";
 import { Meter } from "./bits";
 
 /** Barra para explorar y campo para escribir el número exacto. */
-function Slider({ label, value, onChange, min, max, step, prefix, suffix }: { label: string; value: string; onChange: (v: string) => void; min: number; max: number; step: number; prefix?: ReactNode; suffix?: ReactNode }) {
+export function Slider({ label, value, onChange, min, max, step, prefix, suffix }: { label: string; value: string; onChange: (v: string) => void; min: number; max: number; step: number; prefix?: ReactNode; suffix?: ReactNode }) {
   const id = useId(), number = Number(value.replace(/[,$\s]/g, ""));
   return (
     <div className="slider">

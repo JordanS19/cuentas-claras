@@ -99,6 +99,7 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 - **Vales de despensa**: cuenta aparte que solo paga las categorías elegidas. No suma a patrimonio, disponible, proyección ni a lo que queda al mes; sus compras sí cuentan en presupuestos.
 - **Fecha final**: un programado se registra hasta ese día, incluido. Después aparece como terminado y se puede extender al editarlo.
 - **Tasa de una deuda**: nominal anual sin IVA. El interés del mes se estima como saldo × tasa / 12 y nunca se suma solo a la deuda.
+- **Simulador de deudas**: mensualidades fijas, interés de cada mes = saldo × tasa / 12, con IVA opcional. No incluye comisiones, seguros ni compras nuevas, y no cambia la deuda.
 - **Rendimiento de una cuenta**: débito y ahorro pueden llevar una tasa y siguen siendo dinero disponible. Se estima igual, antes de impuestos, y no se suma solo.
 - **Proyección del saldo**: disponible en cuentas más programados y movimientos con fecha futura. Un cargo a la tarjeta cuenta hasta que se paga. Un programado sin cuenta sí cuenta en la proyección, pero al registrarse no mueve ningún saldo.
 - **Cambiar una sola fecha**: desde el calendario se cambia el monto o se omite una fecha, sin tocar las demás. Cambiar la frecuencia o la próxima fecha del programado borra esos cambios.

@@ -10,7 +10,7 @@ import { MovementForm } from "@/components/movement-form";
 import { MovementList } from "@/components/movement-list";
 import { CaptureForm, TransferForm } from "@/components/quick-forms";
 import { ActionButton, Modal } from "@/components/ui";
-import { formatDate, formatMonth } from "@/domain/dates";
+import { formatDate, formatMonth, monthStart } from "@/domain/dates";
 import { formatMoney } from "@/domain/money";
 import { earns, monthlyInterestMxn, netWorth, netWorthHistory } from "@/server/services/accounts";
 import { listBudgets } from "@/server/services/budgets";
@@ -56,7 +56,7 @@ export default async function Home() {
           {recent.length ? <MovementList movements={recent} options={options} /> : <p className="empty">Agrega tu primer gasto o ingreso.</p>}</section>
       </div>
       <div className="mosaic">
-        <section className="tile wider budgets"><div className="head"><h2><Link href="/presupuestos">Presupuestos de {month(ctx.today)}</Link></h2><Modal trigger="Crear presupuesto" title="Crear presupuesto" className="button quiet"><BudgetForm options={options} taken={budgets.map((b) => b.categoryId)} /></Modal></div>
+        <section className="tile wider budgets"><div className="head"><h2><Link href="/presupuestos">Presupuestos de {month(ctx.today)}</Link></h2><Modal trigger="Crear presupuesto" title="Crear presupuesto" className="button quiet"><BudgetForm month={monthStart(ctx.today)} options={options} taken={budgets.map((b) => b.categoryId)} /></Modal></div>
           {budgets.length ? <div className="tubes">{budgets.slice(0, 5).map((b) => <Link key={b.categoryId} href="/presupuestos"><Tube b={b} />{b.name}<br /><span className={b.remaining < 0 ? "hot num" : "muted num"}>{budgetRest(b)}</span></Link>)}</div> : <p className="empty">Pon un límite a lo que quieras cuidar. Te avisamos al 80% y al 100%.</p>}</section>
         <section className="tile lilac invested"><div className="head"><h2><Link href="/inversiones">Invertido</Link></h2>{positions.length > 0 && <Modal trigger="Actualizar valor" title="Actualizar valor" className="button quiet"><CaptureForm kind="valor" options={positionChoices(investments)} /></Modal>}</div><p className="big">{formatMoney(worth.investments)}</p>
           {shares.length > 0 && <div className="sharebar" aria-hidden>{shares.map((x, i) => <i key={i} style={{ flex: `${x} 1 0` }} />)}</div>}

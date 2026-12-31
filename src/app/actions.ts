@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import type { Frequency } from "@/domain/dates";
+import { type Frequency, isISODate } from "@/domain/dates";
 import { UserError, parseMoney, parsePercent } from "@/domain/money";
 import { type NetInput, calculateNet } from "@/domain/tax";
 import { periodFor } from "@/domain/tax-params";
@@ -186,8 +186,10 @@ export async function saveCategoryAction(f: FormData): Promise<Result> {
   });
 }
 export async function archiveCategoryAction(f: FormData): Promise<Result> { return run(async (c) => { const a = text(f, "archived") === "true"; await categories.setCategoryArchived(c, id(f), a); return a ? "Categoría archivada" : "Categoría reactivada"; }); }
-export async function setBudgetAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.setBudget(c, id(f, "categoryId"), parseMoney(f.get("limit"), { label: "El límite" })); return "Presupuesto guardado"; }); }
-export async function removeBudgetAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.removeBudget(c, id(f, "categoryId")); return "Presupuesto quitado"; }); }
+const SCOPES = ["siempre", "mes"] as const;
+const budgetMonth = (f: FormData) => { const m = text(f, "month"); if (!isISODate(m)) throw new UserError("Elige un mes válido."); return m; };
+export async function setBudgetAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.setBudget(c, id(f, "categoryId"), parseMoney(f.get("limit"), { label: "El límite" }), budgetMonth(f), pick(f, "scope", SCOPES)); return "Presupuesto guardado"; }); }
+export async function removeBudgetAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.removeBudget(c, id(f, "categoryId"), budgetMonth(f), pick(f, "scope", SCOPES)); return "Presupuesto quitado"; }); }
 export async function dismissAlertAction(f: FormData): Promise<Result> { return run(async (c) => { await budgets.dismissAlert(c, id(f, "categoryId"), Number(text(f, "threshold"))); return "Aviso cerrado"; }); }
 
 /* ---------- Cuentas ---------- */

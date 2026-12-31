@@ -125,6 +125,23 @@ describe("presupuestos", () => {
     await bud.removeBudget(ctx, r);
     expect([await at("2026-11-01"), await at("2026-12-01")]).toEqual([[100_000], []]);
   });
+  it("se crea para un mes futuro y se repite; un solo mes no afecta a los demás", async () => {
+    const r = await cat("Restaurantes"), at = async (m: string) => (await bud.listBudgets(ctx, `${m}-01`)).map((b) => [b.limit, b.single]);
+    await bud.setBudget(ctx, r, 300, "2027-01-01");
+    expect([await at("2026-12"), await at("2027-01"), await at("2027-09")]).toEqual([[], [[300, false]], [[300, false]]]);
+    await bud.setBudget(ctx, r, 500, "2027-03-01", "mes");
+    expect([await at("2027-02"), await at("2027-03"), await at("2027-04")]).toEqual([[[300, false]], [[500, true]], [[300, false]]]);
+    expect((await bud.listBudgets(ctx, "2027-02-01"))[0]!.until).toBeNull();
+    await bud.setBudget(ctx, r, 600, "2027-03-01", "mes");
+    await bud.removeBudget(ctx, r, "2027-05-01", "mes");
+    expect([await at("2027-03"), await at("2027-04"), await at("2027-05"), await at("2027-06")]).toEqual([[[600, true]], [[300, false]], [], [[300, false]]]);
+    await bud.setBudget(ctx, r, 900, "2027-02-01");
+    expect([await at("2027-01"), await at("2027-02"), await at("2027-03"), await at("2027-05")]).toEqual([[[300, false]], [[900, false]], [[900, false]], [[900, false]]]);
+    await bud.removeBudget(ctx, r, "2027-04-01");
+    expect((await bud.listBudgets(ctx, "2027-03-01"))[0]!.until).toBe("2027-03-01");
+    expect(await at("2027-04")).toEqual([]);
+    for (const m of ["2026-11-01", "2027-01-15", "2029-02-01"]) await expect(bud.setBudget(ctx, r, 1, m)).rejects.toThrow();
+  });
   it("los traspasos no consumen presupuesto", async () => {
     const a = await debit(100_000), b = await debit(0);
     await bud.setBudget(ctx, await cat("Otros"), 1_000);

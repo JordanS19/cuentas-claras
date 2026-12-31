@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { archiveAccountAction, renameAccountAction } from "@/app/actions";
-import { CardFields, PayFromField, RateField } from "@/components/account-form";
+import { archiveAccountAction, convertToVouchersAction, renameAccountAction } from "@/app/actions";
+import { CardFields, VoucherFields, PayFromField, RateField } from "@/components/account-form";
 import { AsOf } from "@/components/bits";
 import { MovementForm } from "@/components/movement-form";
 import { MovementList } from "@/components/movement-list";
@@ -26,14 +26,18 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const payments = scheduled.filter((r) => r.toAccountId === id && r.active && !hasEnded(r));
   const card = (await getCards()).find((c) => c.id === id), incomplete = card && (!a.creditLimit || !a.cutDay || !a.dueDay);
   const late = card?.pending && !card.pending.overdue && payments[0] && payments[0].nextDate > card.pending.due;
+  const spendCats = options.categories.filter((c) => c.type === "gasto"), vales = a.type === "vales";
   return (
     <><Link className="back" href="/cuentas">Volver a Cuentas</Link>
       <div className="title"><div><h1>{a.name}</h1><p>{ACCOUNT_TYPES[a.type]}{a.institution ? `, ${a.institution}` : ""}</p></div><div className="inline">
-        {a.type === "tarjeta" && a.currency === "MXN" && !a.archived && <Modal trigger="Agregar gasto" title={`Gasto con ${a.name}`}><MovementForm options={options} type="gasto" account={id} /></Modal>}
-        <Modal trigger="Actualizar saldo" title={`Saldo de ${a.name}`} className={a.type === "tarjeta" ? "button quiet" : "button"}><CaptureForm kind="saldo" options={[{ id, name: a.name, cents: sign * a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>
-        <Modal trigger="Editar" title="Editar cuenta" className="button quiet"><ActionForm action={renameAccountAction} submit="Guardar cambios"><input type="hidden" name="id" value={id} /><label>Nombre<input name="name" required maxLength={60} defaultValue={a.name} /></label><label>Institución<input name="institution" maxLength={60} defaultValue={a.institution} /></label><RateField type={a.type} value={a.annualRate} />{a.type === "tarjeta" && <CardFields limit={a.creditLimit} cutDay={a.cutDay} dueDay={a.dueDay} />}{isDebt(a.type) && <PayFromField sources={payingChoices(active, id)} value={a.payFromId} />}</ActionForm></Modal>
+        {vales && !a.archived && <Modal trigger="Programar recarga" title={`Recarga de ${a.name}`} className="button quiet"><RecurrenceForm options={options} income={id} /></Modal>}
+        {(a.type === "tarjeta" || vales) && a.currency === "MXN" && !a.archived && <Modal trigger="Agregar gasto" title={`Gasto con ${a.name}`}><MovementForm options={options} type="gasto" account={id} /></Modal>}
+        <Modal trigger="Actualizar saldo" title={`Saldo de ${a.name}`} className={a.type === "tarjeta" || vales ? "button quiet" : "button"}><CaptureForm kind="saldo" options={[{ id, name: a.name, cents: sign * a.cash, currency: a.currency, debt: isDebt(a.type) }]} /></Modal>
+        <Modal trigger="Editar" title="Editar cuenta" className="button quiet"><ActionForm action={renameAccountAction} submit="Guardar cambios"><input type="hidden" name="id" value={id} /><label>Nombre<input name="name" required maxLength={60} defaultValue={a.name} /></label><label>Institución<input name="institution" maxLength={60} defaultValue={a.institution} /></label><RateField type={a.type} value={a.annualRate} />{vales && <VoucherFields categories={spendCats} value={a.voucherCategories} />}{a.type === "tarjeta" && <CardFields limit={a.creditLimit} cutDay={a.cutDay} dueDay={a.dueDay} />}{isDebt(a.type) && <PayFromField sources={payingChoices(active, id)} value={a.payFromId} />}</ActionForm></Modal>
         <ActionButton className="button quiet" action={archiveAccountAction} fields={{ id, archived: String(!a.archived) }}>{a.archived ? "Reactivar" : "Archivar"}</ActionButton></div></div>
       <p className="figure num">{isDebt(a.type) ? "Debes " : ""}{formatMoney(sign * a.value, a.currency)}</p><AsOf date={a.asOf} stale={a.stale} />
+      {vales && <section className="tile lilac"><h2>Solo para {spendCats.filter((c) => a.voucherCategories.includes(c.id)).map((c) => c.name).join(", ") || "las categorías que elijas en Editar"}</h2><p>Sus compras cuentan en tus presupuestos, pero este saldo no se suma a tu dinero disponible ni a tu patrimonio.</p></section>}
+      {["debito", "efectivo", "ahorro"].includes(a.type) && a.currency === "MXN" && !a.archived && <div className="inline"><span className="muted">¿Es una tarjeta de vales?</span><Modal trigger="Convertir en vales" title={`Convertir ${a.name} en vales`} className="link"><ActionForm action={convertToVouchersAction} submit="Convertir en vales"><input type="hidden" name="id" value={id} /><p>Sus {formatMoney(a.cash)} dejan de contar en tu dinero disponible y en tu patrimonio, también en los meses anteriores. Tus movimientos se conservan.</p><VoucherFields categories={spendCats} /></ActionForm></Modal></div>}
       {card && <section className="tile"><h2>Tu tarjeta</h2><CreditMeter card={card} />
         {cardDue(card) && <p className={card.pending?.overdue ? "hot" : undefined}><strong>{cardDue(card)}</strong></p>}
         {card.pending?.estimated && <p className="hint">La app aún no tenía esta tarjeta en su último corte, así que usa lo que debes hoy menos las compras que anotaste después. Confírmalo en tu estado de cuenta.</p>}

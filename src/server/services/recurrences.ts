@@ -1,7 +1,7 @@
 import { type Frequency, type ISODate, addMonths, isISODate, nextOccurrence, parts } from "@/domain/dates";
 import { UserError } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
-import { getAccount, isDebt, payingAccount } from "./accounts";
+import { getAccount, isDebt, payingAccount, voucherProblem } from "./accounts";
 import { createMovement } from "./movements";
 
 export interface Recurrence {
@@ -56,6 +56,8 @@ async function check(ctx: Ctx, i: RecurrenceInput) {
   if (i.accountId) {
     const a = await getAccount(ctx, i.accountId);
     if (a.currency !== "MXN" || a.type === "inversion") throw new UserError("Elige una cuenta en pesos que no sea de inversión.");
+    const problem = i.type === "gasto" ? await voucherProblem(ctx, a, i.categoryId!) : null;
+    if (problem) throw new UserError(problem);
   }
 }
 const values = (i: RecurrenceInput) => [i.type, i.amount, i.type === "traspaso" ? null : i.categoryId, i.accountId, i.description.trim().slice(0, 200), (i.merchant ?? "").trim().slice(0, 100), (i.paymentMethod ?? "").slice(0, 40), i.frequency, parts(i.nextDate)[2], i.nextDate, i.endDate || null, i.type === "traspaso" ? i.toAccountId : null];
@@ -101,7 +103,7 @@ export async function setOccurrence(ctx: Ctx, id: string, date: ISODate, change:
 /** Pone cuenta a los programados que no tienen, para que al registrarse muevan un saldo. */
 export async function assignAccount(ctx: Ctx, accountId: string): Promise<number> {
   const a = await getAccount(ctx, accountId);
-  if (a.archived || a.currency !== "MXN" || a.type === "inversion") throw new UserError("Elige una cuenta en pesos que no sea de inversión.");
+  if (a.archived || a.currency !== "MXN" || a.type === "inversion" || a.type === "vales") throw new UserError("Elige una cuenta en pesos que no sea de inversión ni de vales.");
   return (await ctx.db.query("update recurrences set account_id=$2 where user_id=$1 and account_id is null returning id", [ctx.userId, accountId])).length;
 }
 export async function setRecurrenceActive(ctx: Ctx, id: string, active: boolean) {

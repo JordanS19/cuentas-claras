@@ -3,7 +3,7 @@ import { UserError } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
 
 export const ACCOUNT_TYPES = {
-  debito: "Débito", efectivo: "Efectivo", ahorro: "Ahorro", inversion: "Inversión", tarjeta: "Tarjeta de crédito", prestamo: "Préstamo",
+  debito: "Débito", efectivo: "Efectivo", ahorro: "Ahorro", inversion: "Inversión", vales: "Vales de despensa", tarjeta: "Tarjeta de crédito", prestamo: "Préstamo",
 } as const;
 export type AccountType = keyof typeof ACCOUNT_TYPES;
 export type Currency = "MXN" | "USD" | "EUR";
@@ -31,6 +31,8 @@ export interface Account {
   payFromId: string | null; payFrom: string | null;
   /** Solo tarjetas de crédito. */
   creditLimit: number | null; cutDay: number | null; dueDay: number | null;
+  /** Solo vales: categorías que pueden pagar. */
+  voucherCategories: string[];
 }
 
 export interface Rate { currency: Currency; rate: number; as_of: ISODate; stale: boolean }
@@ -58,6 +60,7 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
         where p.user_id=$1 and (p.closed_on is null or p.closed_on > $2) and v.as_of <= $2 order by p.id, v.as_of desc, v.created_at desc
      ), pos as (select account_id, sum(value_cents)::bigint total, min(as_of) as_of from vals group by 1)
      select a.id, a.name, a.institution, a.type, a.currency, a.archived_at is not null as archived, a.annual_rate as "annualRate", a.pay_from_account_id as "payFromId", pf.name as "payFrom", a.credit_limit_cents as "creditLimit", a.cut_day as "cutDay", a.due_day as "dueDay",
+            coalesce((select jsonb_agg(v.category_id) from voucher_categories v where v.account_id=a.id), '[]'::jsonb) as "voucherCategories",
             (s.balance_cents + coalesce((
               select sum(f.delta) from account_flows f
                where f.user_id=$1 and f.account_id=a.id and f.date <= $2
@@ -66,7 +69,7 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
             case when a.type='inversion' and pos.as_of is not null then least(pos.as_of, s.as_of) else s.as_of end as "asOf"
        from accounts a join snap s on s.account_id=a.id left join pos on pos.account_id=a.id left join accounts pf on pf.id=a.pay_from_account_id
       where a.user_id=$1 and ($3 or a.archived_at is null)
-      order by array_position(array['debito','efectivo','ahorro','inversion','tarjeta','prestamo'], a.type), lower(a.name)`,
+      order by array_position(array['debito','efectivo','ahorro','inversion','vales','tarjeta','prestamo'], a.type), lower(a.name)`,
     [userId, today, includeArchived]);
   const rates = new Map((await listRates(ctx)).map((r) => [r.currency, r.rate]));
   return rows.map((r) => {
@@ -83,7 +86,7 @@ export async function getAccount(ctx: Ctx, id: string): Promise<Account> {
   return found;
 }
 
-export interface AccountInput { name: string; institution: string; annualRate?: number | null; payFromId?: string | null; card?: CardInput | null }
+export interface AccountInput { name: string; institution: string; annualRate?: number | null; payFromId?: string | null; card?: CardInput | null; voucherCategories?: string[] }
 export interface CardInput { limit: number | null; cutDay: number | null; dueDay: number | null }
 function cardValues(type: AccountType, card?: CardInput | null) {
   if (type !== "tarjeta" || !card) return [null, null, null];
@@ -96,6 +99,35 @@ function clean(i: AccountInput) {
   return { name, institution: i.institution.trim().slice(0, 60) };
 }
 
+async function saveVoucherCategories({ db, userId }: Ctx, id: string, categories: string[]) {
+  const wanted = [...new Set(categories)];
+  if (!wanted.length) throw new UserError("Elige al menos una categoría que puedas pagar con tus vales.");
+  await db.query("delete from voucher_categories where user_id=$1 and account_id=$2", [userId, id]);
+  const saved = await db.query(
+    "insert into voucher_categories (user_id, account_id, category_id) select $1, $2, id from categories where user_id=$1 and type='gasto' and id::text in (select jsonb_array_elements_text($3::jsonb)) returning 1", [userId, id, JSON.stringify(wanted)]);
+  if (saved.length !== wanted.length) throw new UserError("Elige categorías de gasto.");
+}
+/** Los vales solo pagan sus categorías. `null` si la cuenta no es de vales o la categoría se permite. */
+export async function voucherProblem(ctx: Ctx, a: Account, categoryId: string): Promise<string | null> {
+  if (a.type !== "vales" || a.voucherCategories.includes(categoryId)) return null;
+  const names = await ctx.db.query<{ name: string }>("select c.name from voucher_categories v join categories c on c.id=v.category_id where v.user_id=$1 and v.account_id=$2 order by c.name", [ctx.userId, a.id]);
+  return `${a.name} solo paga: ${names.map((n) => n.name).join(", ")}. Usa otra cuenta o cambia sus categorías en Editar.`;
+}
+/** Convierte en vales una cuenta que se había registrado como dinero disponible. Conserva sus movimientos. */
+export async function convertToVouchers(ctx: Ctx, id: string, categories: string[]) {
+  await inTx(ctx, async (c) => {
+    const a = await getAccount(c, id);
+    if (a.archived || a.currency !== "MXN" || !["debito", "efectivo", "ahorro"].includes(a.type)) throw new UserError("Solo se puede convertir una cuenta activa en pesos de débito, efectivo o ahorro.");
+    await saveVoucherCategories(c, id, categories);
+    const [rec] = await c.db.query(
+      `select 1 from recurrences r where r.user_id=$1 and r.account_id=$2 and r.active and (r.end_date is null or r.next_date <= r.end_date)
+          and (r.type='traspaso' or (r.type='gasto' and not exists (select 1 from voucher_categories v where v.account_id=$2 and v.category_id=r.category_id)))`, [c.userId, id]);
+    if (rec) throw new UserError("Un gasto o pago programado usa esta cuenta y los vales no lo pueden pagar. Cámbialo en el calendario primero.");
+    await c.db.query("update accounts set pay_from_account_id=null where user_id=$1 and pay_from_account_id=$2", [c.userId, id]);
+    await c.db.query("update accounts set type='vales', annual_rate=null where id=$1 and user_id=$2", [id, c.userId]);
+  });
+}
+
 /** Con qué se puede pagar una deuda: dinero disponible en pesos u otra tarjeta de crédito. */
 export async function payingAccount(ctx: Ctx, id: string) {
   const a = await getAccount(ctx, id);
@@ -106,23 +138,29 @@ export async function payingAccount(ctx: Ctx, id: string) {
 /** `balance` siempre positivo o cero en deudas: es lo que se debe. */
 export async function createAccount(ctx: Ctx, input: AccountInput & { type: AccountType; currency: Currency; balance: number }) {
   const { name, institution } = clean(input);
+  if (input.type === "vales" && input.currency !== "MXN") throw new UserError("Los vales se registran en pesos.");
   const payFrom = isDebt(input.type) ? input.payFromId || null : null;
   if (payFrom) await payingAccount(ctx, payFrom);
-  return inTx(ctx, async ({ db, userId, today }) => {
+  return inTx(ctx, async (c) => {
+    const { db, userId, today } = c;
     const [a] = await db.query<{ id: string }>(
       "insert into accounts (user_id, name, institution, type, currency, annual_rate, pay_from_account_id, credit_limit_cents, cut_day, due_day) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id",
       [userId, name, institution, input.type, input.currency, rateFor(input.type, input.annualRate), payFrom, ...cardValues(input.type, input.card)]);
     await db.query("insert into account_snapshots (user_id, account_id, balance_cents, as_of) values ($1,$2,$3,$4)",
       [userId, a!.id, isDebt(input.type) ? -input.balance : input.balance, today]);
+    if (input.type === "vales") await saveVoucherCategories(c, a!.id, input.voucherCategories ?? []);
     return a!.id;
   });
 }
 export async function renameAccount(ctx: Ctx, id: string, input: AccountInput) {
-  const { db, userId } = ctx, { name, institution } = clean(input), { type } = await getAccount(ctx, id);
+  const { name, institution } = clean(input), { type } = await getAccount(ctx, id);
   const payFrom = isDebt(type) ? input.payFromId || null : null;
   if (payFrom === id) throw new UserError("Una deuda no se puede pagar con ella misma.");
   if (payFrom) await payingAccount(ctx, payFrom);
-  await db.query("update accounts set name=$3, institution=$4, annual_rate=$5, pay_from_account_id=$6, credit_limit_cents=$7, cut_day=$8, due_day=$9 where id=$1 and user_id=$2", [id, userId, name, institution, rateFor(type, input.annualRate), payFrom, ...cardValues(type, input.card)]);
+  await inTx(ctx, async (c) => {
+    await c.db.query("update accounts set name=$3, institution=$4, annual_rate=$5, pay_from_account_id=$6, credit_limit_cents=$7, cut_day=$8, due_day=$9 where id=$1 and user_id=$2", [id, c.userId, name, institution, rateFor(type, input.annualRate), payFrom, ...cardValues(type, input.card)]);
+    if (type === "vales" && input.voucherCategories) await saveVoucherCategories(c, id, input.voucherCategories);
+  });
 }
 export async function captureBalance(ctx: Ctx, id: string, balance: number) {
   const a = await getAccount(ctx, id);

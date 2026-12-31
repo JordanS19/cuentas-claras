@@ -1,7 +1,7 @@
 import { type ISODate, isISODate } from "@/domain/dates";
 import { UserError, formatMoney } from "@/domain/money";
 import type { Ctx } from "../context";
-import { getAccount } from "./accounts";
+import { getAccount, voucherProblem } from "./accounts";
 import { evaluateBudgets } from "./budgets";
 import { heldInGoal } from "./goals";
 
@@ -74,6 +74,9 @@ async function validate(ctx: Ctx, m: MovementInput, editing?: string) {
       const a = await getAccount(ctx, base.accountId);
       if (a.currency !== "MXN") throw new UserError("Los gastos e ingresos se registran en cuentas en pesos. Usa un traspaso para mover otra moneda.");
       if (a.type === "inversion") throw new UserError("Para sacar o meter dinero a una inversión registra un traspaso.");
+      const problem = m.type === "gasto" ? await voucherProblem(ctx, a, m.categoryId) : null;
+      // Un gasto viejo se puede corregir aunque después hayan cambiado las categorías de los vales.
+      if (problem && !(editing && (await ctx.db.query("select 1 from movements where id=$1 and user_id=$2 and account_id=$3 and category_id=$4", [editing, ctx.userId, a.id, m.categoryId])).length)) throw new UserError(problem);
     }
     return { ...base, ...text, categoryId: m.categoryId };
   }
@@ -84,6 +87,7 @@ async function validate(ctx: Ctx, m: MovementInput, editing?: string) {
   if (r.goalId && r.goalId === r.fromGoalId) throw new UserError("El origen y el destino deben ser distintos.");
   const from = r.accountId ? await getAccount(ctx, r.accountId) : null;
   const to = r.toAccountId ? await getAccount(ctx, r.toAccountId) : null;
+  if (from?.type === "vales" || to?.type === "vales") throw new UserError("El dinero de los vales no se puede mover a otra cuenta. Registra la recarga como ingreso y la compra como gasto.");
   if (!from && !r.fromGoalId && !r.goalId && to?.type !== "inversion") throw new UserError("Elige de dónde sale el dinero. Si es dinero nuevo, regístralo como ingreso.");
   for (const id of [r.goalId, r.fromGoalId]) {
     if (!id) continue;

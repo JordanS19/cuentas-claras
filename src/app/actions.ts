@@ -195,16 +195,18 @@ export async function dismissAlertAction(f: FormData): Promise<Result> { return 
 /* ---------- Cuentas ---------- */
 const dayOfMonth = (f: FormData, k: string) => { const v = text(f, k).trim(); if (!v) return null; if (!/^\d{1,2}$/.test(v)) throw new UserError("El día de corte y el de pago van del 1 al 31."); return Number(v); };
 const cardInput = (f: FormData): accounts.CardInput => ({ limit: text(f, "creditLimit").trim() ? parseMoney(f.get("creditLimit"), { label: "El límite de crédito" }) : null, cutDay: dayOfMonth(f, "cutDay"), dueDay: dayOfMonth(f, "dueDay") });
+const voucherIds = (f: FormData) => f.getAll("voucherCategoryId").map((v) => uuid(String(v)));
 const annualRate = (f: FormData) => (text(f, "annualRate").trim() ? parsePercent(f.get("annualRate"), "La tasa anual", 500) : null);
 const CURRENCIES = ["MXN", "USD", "EUR"] as const;
 export async function createAccountAction(f: FormData): Promise<Result> {
   return run(async (c) => {
     const type = pick(f, "type", Object.keys(accounts.ACCOUNT_TYPES) as accounts.AccountType[]);
-    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }), annualRate: annualRate(f), payFromId: optional(f, "payFromId"), card: cardInput(f) });
+    await accounts.createAccount(c, { name: text(f, "name"), institution: text(f, "institution"), type, currency: pick(f, "currency", CURRENCIES), balance: parseMoney(f.get("balance") || "0", { label: "El saldo", allowZero: true, allowNegative: !accounts.isDebt(type) }), annualRate: annualRate(f), payFromId: optional(f, "payFromId"), card: cardInput(f), voucherCategories: voucherIds(f) });
     return "Cuenta agregada";
   });
 }
-export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution"), annualRate: annualRate(f), payFromId: optional(f, "payFromId"), card: cardInput(f) }); return "Cambios guardados"; }); }
+export async function renameAccountAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.renameAccount(c, id(f), { name: text(f, "name"), institution: text(f, "institution"), annualRate: annualRate(f), payFromId: optional(f, "payFromId"), card: cardInput(f), voucherCategories: voucherIds(f) }); return "Cambios guardados"; }); }
+export async function convertToVouchersAction(f: FormData): Promise<Result> { return run(async (c) => { await files.safetyCopy(c.db, c.userId, "vales"); await accounts.convertToVouchers(c, id(f), voucherIds(f)); return "Ahora es una cuenta de vales"; }); }
 export async function captureBalanceAction(f: FormData): Promise<Result> { return run(async (c) => { await accounts.captureBalance(c, id(f), parseMoney(f.get("balance"), { label: "El saldo", allowZero: true, allowNegative: true })); return "Saldo actualizado"; }); }
 export async function archiveAccountAction(f: FormData): Promise<Result> { return run(async (c) => { const a = text(f, "archived") === "true"; await accounts.setAccountArchived(c, id(f), a); return a ? "Cuenta archivada" : "Cuenta reactivada"; }); }
 export async function setRateAction(f: FormData): Promise<Result> {

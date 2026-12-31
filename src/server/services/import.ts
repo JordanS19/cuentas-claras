@@ -55,7 +55,9 @@ async function plan(ctx: Ctx, text: string, defaultAccountId: string | null) {
       const wanted = r.type === "gasto" ? r.from : r.to, account = wanted ? byName(active, wanted) : undefined;
       if (account && !usable(account)) throw new UserError(`«${account.name}» no recibe gastos ni ingresos: es de inversión o de otra moneda.`);
       if (wanted && !account) unknown.add(wanted);
+      const voucher = account ?? accounts.find((a) => a.id === (wanted ? null : fallback));
       const name = r.category || (r.type === "gasto" ? "Otros" : "Otros ingresos"), category = byName(categories.filter((c) => c.type === r.type), name);
+      if (r.type === "gasto" && voucher?.type === "vales" && !(category && voucher.voucherCategories.includes(category.id))) throw new UserError(`«${voucher.name}» es de vales y no paga «${name}».`);
       if (!category) fresh.set(`${r.type}:${plain(name)}`, { name, type: r.type });
       return { ...base, category: name, category_id: category?.id ?? null, account_id: account?.id ?? (wanted ? null : fallback) };
     }
@@ -63,6 +65,7 @@ async function plan(ctx: Ctx, text: string, defaultAccountId: string | null) {
     if (!to.account && !to.goal) throw new UserError("Falta a dónde llegó el traspaso.");
     if ((from.account ?? from.goal)?.id === (to.account ?? to.goal)?.id) throw new UserError("El origen y el destino son iguales.");
     if (!r.from && !to.goal && to.account?.type !== "inversion") throw new UserError("Falta de dónde salió el traspaso.");
+    if (from.account?.type === "vales" || to.account?.type === "vales") throw new UserError("El dinero de los vales no se puede mover a otra cuenta.");
     const cTo = to.account?.currency ?? "MXN", cFrom = from.account?.currency ?? (from.goal ? "MXN" : cTo);
     if (cFrom !== cTo && !r.received) throw new UserError(`Falta el «Monto recibido» en ${cTo}.`);
     return { ...base, received_cents: cFrom !== cTo ? r.received : null, account_id: from.account?.id ?? null, from_goal_id: from.goal?.id ?? null, to_account_id: to.account?.id ?? null, goal_id: to.goal?.id ?? null };

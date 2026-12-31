@@ -28,7 +28,7 @@ function upcoming(r: Recurrence, changes: Override[]) {
   return `Próximo: ${formatDate(r.nextDate)}${c?.skipped ? ", no ocurre esa vez" : c?.amount ? `, por ${formatMoney(c.amount)}` : ""}`;
 }
 function cellItem(i: ForecastItem, skipped = false): CellItem {
-  const o = i.occurrence, notes = [i.card && `Fecha límite. ${i.card.closed ? `Tu adeudo del corte del ${formatDate(i.card.cut)}` : `Lo que llevas para el corte del ${formatDate(i.card.cut)}`}. No se registra solo`, o?.changed && !skipped && "Cambiado solo esta vez", i.account === null && (i.card ? "Elige en Editar con qué cuenta la pagas" : "Sin cuenta"), !i.effect && !skipped && i.amount < 0 && i.account && `Con ${i.account}: no baja tu disponible hasta que lo pagues`].filter(Boolean);
+  const o = i.occurrence, notes = [i.card && `Fecha límite. ${i.card.closed ? `Tu adeudo del corte del ${formatDate(i.card.cut)}` : `Lo que llevas para el corte del ${formatDate(i.card.cut)}`}. No se registra solo`, o?.changed && !skipped && "Cambiado solo esta vez", i.account === null && (i.card ? "Elige en Editar con qué cuenta la pagas" : "Sin cuenta"), i.voucher && !skipped && `Con ${i.account}: no cambia tu disponible`, !i.effect && !i.voucher && !skipped && i.amount < 0 && i.account && `Con ${i.account}: no baja tu disponible hasta que lo pagues`].filter(Boolean);
   return { title: i.title, amount: signed(i.amount), positive: i.amount > 0, note: notes.join(". "), movement: i.movement ?? null, cardId: i.card?.id ?? null,
     occurrence: o ? { id: o.recurrenceId, date: i.date, day: formatDate(i.date), title: i.title, cents: Math.abs(i.amount) || o.base, base: o.base, changed: o.changed, skipped } : null };
 }
@@ -53,7 +53,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       summary: [...(got ? [`Recibiste ${formatMoney(got)}`] : []), ...(spent ? [`Gastaste ${formatMoney(spent)}`] : [])], opening: formatMoney(ahead.balanceOn(addDays(d, -1))), balance: isPast ? null : formatMoney(balance) });
   }
   const agenda = [...ahead.items.map((i) => ({ ...i, off: false })), ...ahead.skipped.map((i) => ({ ...i, off: true }))].filter((i) => i.date >= month && i.date <= end).sort((a, b) => a.date.localeCompare(b.date));
-  const loose = items.filter((r) => r.active && !hasEnded(r) && !r.accountId), usable = options.accounts.filter((a) => a.currency === "MXN" && a.type !== "inversion");
+  const loose = items.filter((r) => r.active && !hasEnded(r) && !r.accountId), usable = options.accounts.filter((a) => a.currency === "MXN" && a.type !== "inversion" && a.type !== "vales");
   const selected = Math.max(0, cells.findIndex((c) => (month === now ? c.date === ctx.today : c.date === (agenda[0]?.date ?? month))));
   const link = (m: string) => `/programados?mes=${m.slice(0, 7)}`;
   return (

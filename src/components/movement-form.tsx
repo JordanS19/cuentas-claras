@@ -16,12 +16,13 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
   const [type, setType] = useState<MovementType>(m?.type ?? fixed);
   const [from, setFrom] = useState(m?.type === "traspaso" ? (m.accountId ? `a:${m.accountId}` : m.fromGoalId ? `g:${m.fromGoalId}` : "") : (initial?.from ?? ""));
   const [to, setTo] = useState(m?.type === "traspaso" ? (m.toAccountId ? `a:${m.toAccountId}` : `g:${m.goalId}`) : (initial?.to ?? ""));
+  const [category, setCategory] = useState(m?.categoryId ?? "");
   const cats = options.categories.filter((c) => c.type === type);
   // Una categoría o cuenta archivada sigue disponible al editar su movimiento.
   if (m?.categoryId && m.type === type && !cats.some((c) => c.id === m.categoryId)) cats.push({ id: m.categoryId, name: `${m.category} (archivada)`, type });
   const accounts = [...options.accounts];
   for (const [id, name, currency] of [[m?.accountId, m?.account, m?.currency], [m?.toAccountId, m?.toAccount, m?.toCurrency]] as const) {
-    if (id && !accounts.some((a) => a.id === id)) accounts.push({ id, name: `${name} (archivada)`, type: "debito", currency: currency ?? "MXN", payFromId: null, available: null, nextDue: null });
+    if (id && !accounts.some((a) => a.id === id)) accounts.push({ id, name: `${name} (archivada)`, type: "debito", currency: currency ?? "MXN", payFromId: null, available: null, nextDue: null, voucherCategories: [] });
   }
   const goals = [...options.goals];
   for (const [id, name] of [[m?.goalId, m?.goal], [m?.fromGoalId, m?.fromGoal]] as const) if (id && !goals.some((g) => g.id === id)) goals.push({ id, name: `${name} (eliminada)` });
@@ -30,7 +31,7 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
   const cFrom = currencyOf(from) ?? currencyOf(to) ?? "MXN", cTo = currencyOf(to) ?? cFrom;
   const places = (
     <>
-      {accounts.length > 0 && <optgroup label="Cuentas">{accounts.map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name}{a.currency !== "MXN" ? ` (${a.currency})` : ""}</option>)}</optgroup>}
+      {accounts.length > 0 && <optgroup label="Cuentas">{accounts.filter((a) => a.type !== "vales").map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name}{a.currency !== "MXN" ? ` (${a.currency})` : ""}</option>)}</optgroup>}
       {goals.length > 0 && <optgroup label="Metas">{goals.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup>}
     </>
   );
@@ -50,11 +51,11 @@ export function MovementForm({ options, movement: m, type: fixed = "gasto", date
             <p className="hint">Mover dinero entre lo tuyo no cuenta como gasto ni ingreso.</p>
           </>
         ) : (
-          <fieldset className="chips" key={type}><legend>{type === "gasto" ? "Categoría" : "Tipo de ingreso"}</legend>{cats.map((c) => <label key={c.id}><input type="radio" name="categoryId" value={c.id} required defaultChecked={m?.categoryId === c.id} /><span>{c.name}</span></label>)}</fieldset>
+          <fieldset className="chips" key={type}><legend>{type === "gasto" ? "Categoría" : "Tipo de ingreso"}</legend>{cats.map((c) => <label key={c.id}><input type="radio" name="categoryId" value={c.id} required defaultChecked={m?.categoryId === c.id} onChange={() => setCategory(c.id)} /><span>{c.name}</span></label>)}</fieldset>
         )}
-        <div className="pair">
+        <div className="pair" style={{ alignItems: "start" }}>
           <label>Fecha<input type="date" name="date" required defaultValue={m?.date ?? date ?? options.today} /></label>
-          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} accounts={spending} value={m ? (m.accountId ?? "") : account ? account : type === "gasto" && spending.some((a) => a.id === options.lastAccountId) ? options.lastAccountId : (spending.find((a) => type === "gasto" || !["tarjeta", "prestamo"].includes(a.type))?.id ?? "")} />}
+          {type !== "traspaso" && <AccountSelect key={type} label={type === "gasto" ? "Pagaste con" : "Llegó a"} spending={type === "gasto"} category={category} keep={Boolean(m?.categoryId && m.categoryId === category)} accounts={spending} value={m ? (m.accountId ?? "") : account ? account : type === "gasto" && spending.some((a) => a.id === options.lastAccountId && a.type !== "vales") ? options.lastAccountId : (spending.find((a) => a.type !== "vales" && (type === "gasto" || !["tarjeta", "prestamo"].includes(a.type)))?.id ?? "")} />}
         </div>
         {type !== "traspaso" && <HeldHint held={accounts.filter((a) => a.type === "inversion" && a.currency === "MXN")} />}
         <details open={Boolean(m?.description || m?.merchant || m?.paymentMethod)}>

@@ -121,8 +121,8 @@ export async function monthlyMargin(ctx: Ctx): Promise<MonthlyMargin | null> {
   const closed = await ctx.db.query<{ income: number; expenses: number; loans: number }>(
     `select coalesce(sum(m.amount_cents) filter (where m.type='ingreso'),0)::bigint as income, coalesce(sum(m.amount_cents) filter (where m.type='gasto'),0)::bigint as expenses,
             coalesce(sum(m.amount_cents) filter (where m.type='traspaso'),0)::bigint as loans
-       from movements m left join accounts a on a.id=m.to_account_id
-      where m.user_id=$1 and m.deleted_at is null and (m.type <> 'traspaso' or a.type='prestamo') and m.date < $2
+       from movements m left join accounts a on a.id=m.to_account_id left join accounts s on s.id=m.account_id
+      where s.type is distinct from 'vales' and m.user_id=$1 and m.deleted_at is null and (m.type <> 'traspaso' or a.type='prestamo') and m.date < $2
       group by date_trunc('month', m.date) order by date_trunc('month', m.date) desc limit 6`, [ctx.userId, monthStart(ctx.today)]);
   const margin = (income: number, expenses: number, loans: number, source: MonthlyMargin["source"], months: number): MonthlyMargin => {
     const [i, e, l] = [Math.round(income), Math.round(expenses), Math.round(loans)];
@@ -132,7 +132,9 @@ export async function monthlyMargin(ctx: Ctx): Promise<MonthlyMargin | null> {
   if (closed.length >= ENOUGH_MONTHS) return average();
   const [recurrences, accounts] = await Promise.all([listRecurrences(ctx), listAccounts(ctx, true)]);
   const loan = new Set(accounts.filter((a) => a.type === "prestamo").map((a) => a.id));
-  const live = recurrences.filter((r) => r.active && !hasEnded(r));
+  // Los vales no son dinero que se pueda apartar para una meta.
+  const vouchers = new Set(accounts.filter((a) => a.type === "vales").map((a) => a.id));
+  const live = recurrences.filter((r) => r.active && !hasEnded(r) && !(r.accountId && vouchers.has(r.accountId)));
   const total = (list: typeof live) => list.reduce((s, r) => s + r.amount * PER_MONTH[r.frequency], 0);
   const income = total(live.filter((r) => r.type === "ingreso"));
   // El pago de una tarjeta no se resta: sus compras ya cuentan como gastos.

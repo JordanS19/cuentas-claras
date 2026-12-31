@@ -33,6 +33,7 @@ export async function loadDemo(ctx: Ctx) {
     const tarjeta = await createAccount(c, { name: "Tarjeta Nu", institution: "Nu", type: "tarjeta", currency: "MXN", balance: 6_320_00, annualRate: 65, payFromId: debito, card: { limit: 30_000_00, cutDay: 12, dueDay: 2 } });
     const gbm = await createAccount(c, { name: "Portafolio", institution: "GBM", type: "inversion", currency: "MXN", balance: 15_000_00 });
     await createAccount(c, { name: "Dólares", institution: "GBM", type: "inversion", currency: "USD", balance: 500_00 });
+    await createAccount(c, { name: "Vales", institution: "Edenred", type: "vales", currency: "MXN", balance: 1_800_00, voucherCategories: [cat.get("Supermercado")!] });
     await setRate(c, "USD", 18);
     await addPosition(c, gbm, { instrument: "Fondo indizado", units: 120, cost: 48_000_00, value: 53_760_00, payFromCash: false });
     await addPosition(c, gbm, { instrument: "CETES 91 días", units: 2500, cost: 24_300_00, value: 24_710_00, payFromCash: false });

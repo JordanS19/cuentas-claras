@@ -94,6 +94,7 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 - **Programados**: se registran al abrir la app; si pasaron varias fechas, se ponen al corriente.
 - **Deudas**: una tarjeta o préstamo es una cuenta con saldo en contra. Se le puede decir con qué cuenta se paga, y programar el pago: baja esa cuenta y baja la deuda, sin contar como gasto.
 - **Tarjetas**: el pago del corte es lo que se debía al cerrar ese día menos lo pagado después; las compras del día de corte entran en ese corte. No separa meses sin intereses ni pago mínimo. El crédito disponible nunca se suma a tu dinero. En cada fecha límite el calendario descuenta lo que se debía al corte, sin registrarlo; si ya hay un pago programado en ese periodo, usa ese.
+- **Vales de despensa**: cuenta aparte que solo paga las categorías elegidas. No suma a patrimonio, disponible, proyección ni a lo que queda al mes; sus compras sí cuentan en presupuestos.
 - **Fecha final**: un programado se registra hasta ese día, incluido. Después aparece como terminado y se puede extender al editarlo.
 - **Tasa de una deuda**: nominal anual sin IVA. El interés del mes se estima como saldo × tasa / 12 y nunca se suma solo a la deuda.
 - **Rendimiento de una cuenta**: débito y ahorro pueden llevar una tasa y siguen siendo dinero disponible. Se estima igual, antes de impuestos, y no se suma solo.

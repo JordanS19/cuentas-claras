@@ -22,10 +22,11 @@ const month = (d: string) => formatMonth(d).split(" ")[0]!.toLowerCase();
 export default async function Home() {
   const ctx = await requireCtx(), accounts = await getAccounts();
   const [worth, history, budgets, goals, investments, recent, options] = await Promise.all([netWorth(ctx, accounts), netWorthHistory(ctx), listBudgets(ctx, ctx.today), getGoals(), listInvestments(ctx, accounts), listMovements(ctx, { to: ctx.today }, 5), getFormOptions()]);
+  const spendCats = options.categories.filter((c) => c.type === "gasto"), vouchers = accounts.filter((a) => a.type === "vales");
   if (!accounts.length && !recent.length) return (
     <section className="tile welcome"><h1>Empieza con el dinero que tienes hoy</h1>
       <p>Agrega tu primera cuenta con su saldo actual: débito, efectivo, una tarjeta o una inversión. Desde ahí, cada gasto e ingreso la mantiene al día.</p>
-      <div className="inline"><Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm /></Modal><ActionButton className="button quiet" action={demoAction} fields={{}}>Cargar datos de ejemplo</ActionButton></div>
+      <div className="inline"><Modal trigger="Agregar cuenta" title="Agregar cuenta"><AccountForm categories={spendCats} /></Modal><ActionButton className="button quiet" action={demoAction} fields={{}}>Cargar datos de ejemplo</ActionButton></div>
       <p>¿Ya tienes un archivo de sesión o un CSV? <Link href="/ajustes">Cárgalo desde Ajustes</Link>.</p></section>
   );
   const first = history[0], change = first && history.length > 1 ? worth.total - first.total : 0;
@@ -45,7 +46,7 @@ export default async function Home() {
           {worth.missingRates.length > 0 && <p className="note warn">Falta sumar tus cuentas en {worth.missingRates.join(" y ")}. <Link href="/cuentas?vista=lista#cambio">Captura el tipo de cambio</Link></p>}
         </section>
         <div className="stack even" style={{ flex: "1 1 19rem" }}>
-          <section className="tile peach"><h2>Disponible en cuentas</h2><div className="head"><p className="big">{formatMoney(worth.liquid)}</p>{cashChoices(accounts).length ? <Modal trigger="Actualizar saldo" title="Actualizar saldo" className="button quiet"><CaptureForm kind="saldo" options={cashChoices(accounts)} /></Modal> : <Modal trigger="Agregar cuenta" title="Agregar cuenta" className="button quiet"><AccountForm sources={payingChoices(accounts)} /></Modal>}</div>{earned > 0 && <small>Genera unos {formatMoney(earned)} al mes</small>}</section>
+          <section className="tile peach"><h2>Disponible en cuentas</h2><div className="head"><p className="big">{formatMoney(worth.liquid)}</p>{cashChoices(accounts).length ? <Modal trigger="Actualizar saldo" title="Actualizar saldo" className="button quiet"><CaptureForm kind="saldo" options={cashChoices(accounts)} /></Modal> : <Modal trigger="Agregar cuenta" title="Agregar cuenta" className="button quiet"><AccountForm sources={payingChoices(accounts)} categories={spendCats} /></Modal>}</div>{earned > 0 && <small>Genera unos {formatMoney(earned)} al mes</small>}{vouchers.map((a) => <small key={a.id}>Aparte, <Link href={`/cuentas/${a.id}`}>{a.name}</Link>: {formatMoney(a.cash)}</small>)}</section>
           <section className="tile dark"><h2>Deudas</h2><div className="head"><p className="big">{formatMoney(-worth.debts)}</p>{debts.length > 0 && <Modal trigger="Anotar pago" title="Anotar pago" className="button quiet"><TransferForm targets={debtChoices(debts)} sources={paymentSources(accounts)} today={ctx.today} ask="¿Cuánto pagaste?" legend="¿Qué pagaste?" submit="Guardar pago" note="Pagar una deuda no es un gasto nuevo: ya lo contaste al comprar." /></Modal>}</div>{urgent.length ? urgent.map((c) => <small key={c.id}><Link href={`/cuentas/${c.id}`}>{c.name}</Link>: {cardDue(c)!.replace(/^[TP]/, (x) => x.toLowerCase())}</small>) : <small>{debts.length ? debts.map((a) => a.name).join(", ") : "No tienes deudas registradas."}</small>}</section>
         </div>
       </div>

@@ -14,6 +14,8 @@ export interface ForecastItem {
   effect: number;
   /** Cuenta que se mueve; null si no tiene, y entonces se supone que sale del disponible. */
   account: string | null;
+  /** Entra o sale de los vales: no toca el dinero disponible. */
+  voucher?: boolean;
   /** Fecha de un programado, para poder cambiar solo esa. `base` es el monto normal, sin signo. */
   occurrence?: { recurrenceId: string; base: number; changed: boolean };
   accountId?: string | null; toAccountId?: string | null;
@@ -42,12 +44,13 @@ export async function forecast(ctx: Ctx, limit: ISODate, given?: Account[]): Pro
   const counts = (id: string | null) => id === null || pesos.has(id);
   const [future, recurrences, overrides] = await Promise.all([listMovements(ctx, { from: addDays(ctx.today, 1), to: until }, 5_000), listRecurrences(ctx), listOverrides(ctx).then(overrideMap)]);
 
+  const vouchers = new Set(accounts.filter((a) => a.type === "vales").map((a) => a.id)), isVoucher = (id: string | null) => id !== null && vouchers.has(id);
   const items: ForecastItem[] = future.map((m) => {
     const title = m.description || m.merchant || m.category || (m.toAccount ?? m.goal ? `A ${m.toAccount ?? m.goal}` : "Traspaso");
     const common = { date: m.date, title, account: m.account ?? m.fromGoal, accountId: m.accountId, toAccountId: m.toAccountId, movement: m };
     if (m.type !== "traspaso") {
       const amount = m.type === "ingreso" ? m.amount : -m.amount;
-      return { ...common, amount, effect: counts(m.accountId) ? amount : 0 };
+      return { ...common, amount, effect: counts(m.accountId) ? amount : 0, voucher: isVoucher(m.accountId) };
     }
     const out = has(m.accountId) ? m.amount : 0, into = has(m.toAccountId) ? (m.received ?? m.amount) : 0;
     return { ...common, account: common.account ?? "", amount: into && !out ? into : -m.amount, effect: into - out };
@@ -60,7 +63,7 @@ export async function forecast(ctx: Ctx, limit: ISODate, given?: Account[]): Pro
       if (d <= ctx.today) continue;
       const change = overrides.get(overrideKey(r.id, d)), cents = change?.amount ?? r.amount, amount = r.type === "ingreso" ? cents : -cents;
       const title = `${recurrenceName(r)}${r.endDate && after > r.endDate ? " (última vez)" : ""}`;
-      const item = { date: d, title, amount, effect: counts(r.accountId) ? amount : 0, account: r.account, accountId: r.accountId, toAccountId: r.toAccountId, occurrence: { recurrenceId: r.id, base: r.amount, changed: Boolean(change) } };
+      const item = { date: d, title, amount, effect: counts(r.accountId) ? amount : 0, account: r.account, accountId: r.accountId, toAccountId: r.toAccountId, voucher: isVoucher(r.accountId), occurrence: { recurrenceId: r.id, base: r.amount, changed: Boolean(change) } };
       if (change?.skipped) skipped.push({ ...item, amount: 0, effect: 0 }); else items.push(item);
     }
   }

@@ -4,7 +4,7 @@ import { UserError } from "@/domain/money";
 import type { Db } from "../db";
 
 /** De padres a hijos: es el orden para insertar, y al revés para borrar. */
-const TABLES = ["accounts", "account_snapshots", "exchange_rates", "categories", "goals", "recurrences", "recurrence_overrides", "movements", "budgets", "budget_alerts", "positions", "position_values", "investment_events", "net_calculations"] as const;
+const TABLES = ["accounts", "account_snapshots", "exchange_rates", "categories", "voucher_categories", "goals", "recurrences", "recurrence_overrides", "movements", "budgets", "budget_alerts", "positions", "position_values", "investment_events", "net_calculations"] as const;
 const REFERENCES: Record<string, (typeof TABLES)[number]> = {
   account_id: "accounts", to_account_id: "accounts", linked_account_id: "accounts", pay_from_account_id: "accounts", category_id: "categories",
   goal_id: "goals", from_goal_id: "goals", recurrence_id: "recurrences", position_id: "positions",

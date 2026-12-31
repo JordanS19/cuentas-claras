@@ -251,6 +251,49 @@ describe("hacia adelante y hacia atrás", () => {
   });
 });
 
+describe("vales de despensa", () => {
+  const vales = async (balance: number, c = ctx) => acc.createAccount(c, { name: "Edenred", institution: "", type: "vales", currency: "MXN", balance, voucherCategories: [await cat("Supermercado", c)] });
+  it("no suman a patrimonio, disponible, proyección ni a lo que queda al mes, pero sí al presupuesto", async () => {
+    const n = await debit(100_000), v = await vales(180_000), s = await cat("Supermercado");
+    await bud.setBudget(ctx, s, 100_000);
+    await mov.createMovement(ctx, { type: "gasto", amount: 30_000, date: TODAY, categoryId: s, accountId: v });
+    expect(await acc.netWorth(ctx)).toMatchObject({ total: 100_000, liquid: 100_000, investments: 0, debts: 0 });
+    expect((await acc.netWorthHistory(ctx)).at(-1)!.total).toBe(100_000);
+    expect([await cash(v), (await bud.listBudgets(ctx, TODAY))[0]!.spent]).toEqual([150_000, 30_000]);
+    const r = async (accountId: string, amount: number) => rec.createRecurrence(ctx, { type: "ingreso", amount, categoryId: await cat("Otros ingresos"), accountId, description: "", frequency: "mensual", nextDate: "2027-01-01" });
+    await r(v, 180_000); await r(n, 50_000);
+    const f = await forecast(ctx, "2027-01-31");
+    expect([f.balanceOn("2027-01-31"), f.items.map((i) => i.voucher)]).toEqual([150_000, [true, false]]);
+    expect((await goals.monthlyMargin(ctx))!.income).toBe(50_000);
+    await rec.processDue({ ...ctx, today: "2027-01-01" });
+    expect(await cash(v, { ...ctx, today: "2027-01-01" })).toBe(330_000);
+  });
+  it("solo pagan sus categorías y no se pueden mover ni usar para deudas", async () => {
+    const n = await debit(100_000), v = await vales(180_000), t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 100 });
+    const g = (categoryId: string) => ({ type: "gasto" as const, amount: 100, date: TODAY, categoryId, accountId: v });
+    await expect(mov.createMovement(ctx, g(await cat("Ropa")))).rejects.toThrow(/solo paga: Supermercado/);
+    for (const [a, b] of [[v, n], [n, v], [v, t]]) await expect(mov.createMovement(ctx, { type: "traspaso", amount: 100, date: TODAY, accountId: a!, toAccountId: b! })).rejects.toThrow(/vales/);
+    const id = await mov.createMovement(ctx, g(await cat("Supermercado")));
+    await acc.renameAccount(ctx, v, { name: "Edenred", institution: "", voucherCategories: [await cat("Otros")] });
+    await mov.updateMovement(ctx, id!, { ...g(await cat("Supermercado")), amount: 200 });
+    await expect(mov.createMovement(ctx, g(await cat("Supermercado")))).rejects.toThrow(/Otros/);
+    await expect(acc.renameAccount(ctx, v, { name: "E", institution: "", voucherCategories: [] })).rejects.toThrow();
+    await expect(acc.renameAccount(ctx, t, { name: "TC", institution: "", payFromId: v })).rejects.toThrow();
+    await expect(acc.createAccount(ctx, { name: "X", institution: "", type: "vales", currency: "USD", balance: 1, voucherCategories: [await cat("Otros")] })).rejects.toThrow(/pesos/);
+  });
+  it("convierte una cuenta de débito y conserva sus movimientos", async () => {
+    const d = await debit(180_000), s = await cat("Supermercado");
+    await mov.createMovement(ctx, { type: "gasto", amount: 30_000, date: TODAY, categoryId: s, accountId: d });
+    await rec.createRecurrence(ctx, { type: "gasto", amount: 100, categoryId: await cat("Ropa"), accountId: d, description: "", frequency: "mensual", nextDate: "2027-01-01" });
+    await expect(acc.convertToVouchers(ctx, d, [s])).rejects.toThrow(/programado/);
+    expect((await acc.getAccount(ctx, d)).type).toBe("debito");
+    await rec.deleteRecurrence(ctx, (await rec.listRecurrences(ctx))[0]!.id);
+    await acc.convertToVouchers(ctx, d, [s]);
+    expect(await acc.getAccount(ctx, d)).toMatchObject({ type: "vales", cash: 150_000, voucherCategories: [s] });
+    expect([await total(), await mov.countMovements(ctx, { accountId: d })]).toEqual([0, 1]);
+  });
+});
+
 describe("tarjetas", () => {
   const card = (balance: number, c = ctx, o: object = {}) => acc.createAccount(c, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance, card: { limit: 3_000_000, cutDay: 12, dueDay: 2, ...o } });
   const status = async (today: string) => { const c = { ...ctx, today }; return (await cardStatuses(c, await acc.listAccounts(c)))[0]!; };

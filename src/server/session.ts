@@ -49,8 +49,10 @@ export interface FormOptions {
   today: string; lastAccountId: string;
   categories: { id: string; name: string; type: string }[];
   accounts: { id: string; name: string; type: string; currency: string; payFromId: string | null;
-    /** Crédito que le queda a una tarjeta y su próxima fecha límite, si se conocen. */
-    available: number | null; nextDue: string | null }[];
+    /** Crédito que le queda a una tarjeta (o saldo de los vales) y su próxima fecha límite, si se conocen. */
+    available: number | null; nextDue: string | null;
+    /** Categorías que pagan los vales; vacío en las demás cuentas. */
+    voucherCategories: string[] }[];
   goals: { id: string; name: string }[];
 }
 export const getFormOptions = cache(async (): Promise<FormOptions> => {
@@ -63,7 +65,7 @@ export const getFormOptions = cache(async (): Promise<FormOptions> => {
   return {
     today: ctx.today, lastAccountId: last[0]?.id ?? "",
     categories: categories.map(({ id, name, type }) => ({ id, name, type })),
-    accounts: accounts.map(({ id, name, type, currency, payFromId }) => { const card = cards.find((c) => c.id === id); return { id, name, type, currency, payFromId, available: card?.available ?? null, nextDue: card?.nextDue ?? null }; }),
+    accounts: accounts.map(({ id, name, type, currency, payFromId, voucherCategories, cash }) => { const card = cards.find((c) => c.id === id); return { id, name, type, currency, payFromId, available: card?.available ?? (type === "vales" ? cash : null), nextDue: card?.nextDue ?? null, voucherCategories }; }),
     goals: goals.filter((g) => !g.linkedAccountId).map(({ id, name }) => ({ id, name })),
   };
 });

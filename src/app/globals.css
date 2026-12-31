@@ -48,6 +48,8 @@ main > section:not(.tile) { display: grid; gap: .75rem; background: var(--panel)
 
 /* Resumen del mes */
 .halves { display: grid; grid-template-rows: 1fr 1fr; gap: 0; } .half { display: flex; flex-direction: column; gap: .875rem; min-width: 0; justify-content: space-between; } .half + .half { border-top: 1px solid var(--line); margin-top: 1.25rem; padding-top: 1.25rem; justify-content: flex-start; }
+.halves.short { grid-template-rows: auto auto; align-content: start; }
+.versus { display: grid; gap: .875rem; } .versus .split strong { font-size: 1.125rem; } .vbar { display: block; height: 1.5rem; margin-top: .375rem; border-radius: 8px; background: var(--track); overflow: hidden; } .vbar i { display: block; height: 100%; border-radius: 8px; }
 .trio { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem 1rem; } .trio small { display: block; } .trio strong { font-size: clamp(1rem, 2.1vw, 1.5rem); font-weight: 600; letter-spacing: -.03em; }
 .catsplit { display: flex; gap: 3px; flex: 1 1 1.625rem; min-height: 1.625rem; max-height: 5rem; } .catsplit i { min-width: 3px; border-radius: 6px; }
 .mrow.cat { text-decoration: none; } .mrow.cat .grow { gap: .3125rem; } .mrow.cat .swatch { height: 3.25rem; } .catbar { display: block; height: .5rem; border-radius: 4px; background: var(--track); overflow: hidden; } .catbar i { display: block; height: 100%; background: var(--fill); border-radius: 4px; }

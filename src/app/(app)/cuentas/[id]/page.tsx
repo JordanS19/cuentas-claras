@@ -36,10 +36,10 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <p className="figure num">{isDebt(a.type) ? "Debes " : ""}{formatMoney(sign * a.value, a.currency)}</p><AsOf date={a.asOf} stale={a.stale} />
       {card && <section className="tile"><h2>Tu tarjeta</h2><CreditMeter card={card} />
         {cardDue(card) && <p className={card.pending?.overdue ? "hot" : undefined}><strong>{cardDue(card)}</strong></p>}
-        {card.pending && card.pending.amount === null && <p className="hint">Revisa el monto en tu estado de cuenta: la app aún no tenía esta tarjeta en su último corte. Desde el próximo lo calcula sola.</p>}
+        {card.pending?.estimated && <p className="hint">La app aún no tenía esta tarjeta en su último corte, así que usa lo que debes hoy menos las compras que anotaste después. Confírmalo en tu estado de cuenta.</p>}
         {card.nextCut && <dl className="facts"><div><dt>Próximo corte</dt><dd>{formatDate(card.nextCut)}</dd></div>{card.nextDue && <div><dt>Próxima fecha límite de pago</dt><dd>{formatDate(card.nextDue)}</dd></div>}{card.buyDue && <div><dt>Si compras hoy, pagas hasta el</dt><dd>{formatDate(card.buyDue)}</dd></div>}</dl>}
         {late && <p className="note warn">Tu pago programado es el {formatDate(payments[0]!.nextDate)}, después de la fecha límite.</p>}
-        {card.pending?.amount ? <small>Es lo que debías en tu último corte menos lo que has pagado. No separa meses sin intereses ni el pago mínimo.</small> : null}
+        {card.pending && !card.pending.estimated ? <small>Es lo que debías en tu último corte menos lo que has pagado. No separa meses sin intereses ni el pago mínimo.</small> : null}
         {incomplete && <p className="muted">Completa su límite, día de corte y día límite de pago en Editar.</p>}</section>}
       {isDebt(a.type) && a.annualRate === null && <p className="muted">Agrega su tasa de interés en Editar para estimar cuánto te cuesta al mes.</p>}
       {a.annualRate === 0 && <p>Sin intereses.</p>}

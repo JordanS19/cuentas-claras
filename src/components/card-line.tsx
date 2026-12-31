@@ -6,8 +6,8 @@ import { Meter } from "./bits";
 const day = (d: string) => formatDate(d).replace(/ \d{4}$/, "");
 /** Una frase con lo que toca pagar, o null si faltan fechas. */
 export function cardDue(c: CardStatus): string | null {
-  if (c.pending?.overdue) return `Tu pago venció el ${day(c.pending.due)}: faltan ${formatMoney(c.pending.amount!, c.currency)}`;
-  if (c.pending) return c.pending.amount === null ? `Paga a más tardar el ${day(c.pending.due)}` : `Paga ${formatMoney(c.pending.amount, c.currency)} a más tardar el ${day(c.pending.due)}`;
+  if (c.pending?.overdue) return `Tu pago venció el ${day(c.pending.due)}: faltan ${formatMoney(c.pending.amount, c.currency)}`;
+  if (c.pending) return `Paga ${c.pending.estimated ? "unos " : ""}${formatMoney(c.pending.amount, c.currency)} a más tardar el ${day(c.pending.due)}`;
   if (c.nextDue) return c.nextCut ? `Nada por pagar del último corte. Próxima fecha límite: ${day(c.nextDue)}` : `Fecha límite de pago: ${day(c.nextDue)}`;
   return null;
 }

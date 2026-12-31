@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import type { FormOptions } from "@/server/session";
 import type { Movement } from "@/server/services/movements";
@@ -9,7 +10,7 @@ import { EditOccurrence, type Occurrence } from "./occurrence-form";
 import { RecurrenceForm } from "./recurrence-form";
 import { Modal } from "./ui";
 
-export interface CellItem { title: string; amount: string; positive: boolean; note: string; occurrence: Occurrence | null; movement: Movement | null }
+export interface CellItem { title: string; amount: string; positive: boolean; note: string; occurrence: Occurrence | null; movement: Movement | null; cardId: string | null }
 export interface Cell { date: string; day: string; title: string; out: boolean; past: boolean; today: boolean; low: boolean; items: CellItem[]; skipped: CellItem[]; done: Movement[]; marks: string[]; summary: string[]; opening: string; balance: string | null }
 
 export function Calendar({ cells, options, initial }: { cells: Cell[]; options: FormOptions; initial: number }) {
@@ -38,7 +39,7 @@ export function Calendar({ cells, options, initial }: { cells: Cell[]; options: 
         {c.items.length > 0 && <div className="split"><span>Empiezas con</span><strong className="num">{c.opening}</strong></div>}
         {c.items.length + c.skipped.length > 0 && <ul className="rows plain">
           {c.items.map((y, k) => <li key={k}><span className="grow">{y.title}{y.note && <small>{y.note}</small>}</span><strong className={`num ${y.positive ? "" : "hot"}`}>{y.amount}</strong>
-            <span style={{ flexBasis: "100%" }}>{y.occurrence ? <EditOccurrence key={y.occurrence.id + y.occurrence.date} o={y.occurrence} /> : y.movement && <Modal trigger="Editar" title="Editar movimiento" className="link" label={`Editar ${y.title}`}><MovementForm options={options} movement={y.movement} /></Modal>}</span></li>)}
+            <span style={{ flexBasis: "100%" }}>{y.occurrence ? <EditOccurrence key={y.occurrence.id + y.occurrence.date} o={y.occurrence} /> : y.movement && <Modal trigger="Editar" title="Editar movimiento" className="link" label={`Editar ${y.title}`}><MovementForm options={options} movement={y.movement} /></Modal>}{y.cardId && <Link href={`/cuentas/${y.cardId}`}>Ver tarjeta y anotar pago</Link>}</span></li>)}
           {c.skipped.map((y, k) => <li key={`s${k}`}><span className="grow">{y.title}<small>Esta vez no ocurre</small></span>{y.occurrence && <EditOccurrence key={y.occurrence.id + y.occurrence.date} o={y.occurrence} />}</li>)}
         </ul>}
         {c.balance && <div>{c.today ? "Tienes" : "Tendrás"}<p className="big">{c.balance}</p></div>}

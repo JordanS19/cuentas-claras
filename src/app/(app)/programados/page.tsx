@@ -28,8 +28,8 @@ function upcoming(r: Recurrence, changes: Override[]) {
   return `Próximo: ${formatDate(r.nextDate)}${c?.skipped ? ", no ocurre esa vez" : c?.amount ? `, por ${formatMoney(c.amount)}` : ""}`;
 }
 function cellItem(i: ForecastItem, skipped = false): CellItem {
-  const o = i.occurrence, notes = [o?.changed && !skipped && "Cambiado solo esta vez", i.account === null && "Sin cuenta", !i.effect && !skipped && i.amount < 0 && i.account && `Con ${i.account}: no baja tu disponible hasta que lo pagues`].filter(Boolean);
-  return { title: i.title, amount: signed(i.amount), positive: i.amount > 0, note: notes.join(". "), movement: i.movement ?? null,
+  const o = i.occurrence, notes = [i.card && `Fecha límite. ${i.card.closed ? `Tu adeudo del corte del ${formatDate(i.card.cut)}` : `Lo que llevas para el corte del ${formatDate(i.card.cut)}`}. No se registra solo`, o?.changed && !skipped && "Cambiado solo esta vez", i.account === null && (i.card ? "Elige en Editar con qué cuenta la pagas" : "Sin cuenta"), !i.effect && !skipped && i.amount < 0 && i.account && `Con ${i.account}: no baja tu disponible hasta que lo pagues`].filter(Boolean);
+  return { title: i.title, amount: signed(i.amount), positive: i.amount > 0, note: notes.join(". "), movement: i.movement ?? null, cardId: i.card?.id ?? null,
     occurrence: o ? { id: o.recurrenceId, date: i.date, day: formatDate(i.date), title: i.title, cents: Math.abs(i.amount) || o.base, base: o.base, changed: o.changed, skipped } : null };
 }
 export default async function Page({ searchParams }: { searchParams: Promise<{ mes?: string }> }) {
@@ -42,7 +42,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
   const status = await getCards(), cardAccounts = (await getAccounts()).filter((a) => a.type === "tarjeta");
   const marksOn = (d: string) => cardAccounts.flatMap((a) => {
     const pending = status.find((c) => c.id === a.id)?.pending;
-    return [...(a.cutDay && dayInMonth(a.cutDay, d) === d ? [`Corte de ${a.name}`] : []), ...(a.dueDay && dayInMonth(a.dueDay, d) === d ? [`Límite de pago de ${a.name}${pending?.due === d && pending.amount ? `: ${formatMoney(pending.amount)}` : ""}`] : [])];
+    const charged = ahead.items.some((i) => i.card?.id === a.id && i.date === d);
+    return [...(a.cutDay && dayInMonth(a.cutDay, d) === d ? [`Corte de ${a.name}`] : []), ...(!charged && a.dueDay && dayInMonth(a.dueDay, d) === d ? [`Límite de pago de ${a.name}${pending?.due === d ? `: ${formatMoney(pending.amount)}` : ""}`] : [])];
   });
   const cells: Cell[] = [];
   for (let d = first; d <= last; d = addDays(d, 1)) {
@@ -65,10 +66,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ m
       <Calendar key={month} cells={cells} options={options} initial={selected} />
       <ul className="rows agenda" aria-label={`Agenda de ${formatMonth(month).toLowerCase()}`}>
         {cells.filter((c) => !c.out && c.marks.length).map((c) => <li key={`m${c.date}`} style={{ order: Number(c.date.slice(8)) }}><strong>{["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][weekday(c.date)]}<br /><small>{formatDate(c.date).replace(/ \d{4}$/, "")}</small></strong><span>{c.marks.join(". ")}</span></li>)}
-        {agenda.map((i, k) => <li key={k} className={low?.date === i.date ? "low" : ""} style={{ order: Number(i.date.slice(8)) }}><strong>{["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][weekday(i.date)]}<br /><small>{formatDate(i.date).replace(/ \d{4}$/, "")}</small></strong><span>{i.title}<br />{i.off ? <small>Esta vez no ocurre</small> : <strong className={`num ${i.amount > 0 ? "" : "hot"}`}>{signed(i.amount)}</strong>}{cellItem(i, i.off).note && <small>{cellItem(i, i.off).note}</small>}{i.occurrence && <EditOccurrence key={`${i.occurrence.recurrenceId}${i.date}${i.off}`} o={cellItem(i, i.off).occurrence!} />}</span><strong className="num">{formatMoney(ahead.balanceOn(i.date))}</strong></li>)}
+        {agenda.map((i, k) => <li key={k} className={low?.date === i.date ? "low" : ""} style={{ order: Number(i.date.slice(8)) }}><strong>{["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"][weekday(i.date)]}<br /><small>{formatDate(i.date).replace(/ \d{4}$/, "")}</small></strong><span>{i.title}<br />{i.off ? <small>Esta vez no ocurre</small> : <strong className={`num ${i.amount > 0 ? "" : "hot"}`}>{signed(i.amount)}</strong>}{cellItem(i, i.off).note && <small>{cellItem(i, i.off).note}</small>}{i.occurrence && <EditOccurrence key={`${i.occurrence.recurrenceId}${i.date}${i.off}`} o={cellItem(i, i.off).occurrence!} />}{i.card && <Link href={`/cuentas/${i.card.id}`}>Ver tarjeta</Link>}</span><strong className="num">{formatMoney(ahead.balanceOn(i.date))}</strong></li>)}
         {!agenda.length && !cells.some((c) => !c.out && c.marks.length) && <li style={{ display: "block" }}>No hay nada programado en este mes.</li>}
       </ul>
-      <p className="hint">El saldo es lo que tendrás en débito, efectivo y ahorro al terminar el día: lo del día anterior, más ingresos, menos gastos. Un cargo a tu tarjeta cuenta hasta que la pagas.</p>
+      <p className="hint">El saldo es lo que tendrás en débito, efectivo y ahorro al terminar el día: lo del día anterior, más ingresos, menos gastos. Un cargo a tu tarjeta cuenta hasta que la pagas: en su fecha límite suponemos que liquidas el corte, salvo que ya hayas programado un pago.</p>
       <section><h2>Todo lo que se repite</h2>
         {items.length ? <ul className="rows">{items.map((r) => <li key={r.id}>
           <div className="grow"><strong>{recurrenceName(r)}</strong><small>{r.category ?? "Pago de deuda"}, {EVERY[r.frequency]}{r.type === "traspaso" ? `, de ${r.account} a ${r.toAccount}` : r.account ? `, ${r.account}` : ""}</small></div>

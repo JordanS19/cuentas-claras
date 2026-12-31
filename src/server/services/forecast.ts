@@ -1,6 +1,8 @@
 import { type ISODate, addDays, nextOccurrence } from "@/domain/dates";
+import { lastBefore, nextAfter } from "@/domain/cards";
 import type { Ctx } from "../context";
 import { type Account, listAccounts } from "./accounts";
+import { type CardStatus, cardStatuses } from "./cards";
 import { type Movement, listMovements } from "./movements";
 import { listOverrides, listRecurrences, overrideKey, overrideMap, recurrenceName } from "./recurrences";
 
@@ -14,6 +16,9 @@ export interface ForecastItem {
   account: string | null;
   /** Fecha de un programado, para poder cambiar solo esa. `base` es el monto normal, sin signo. */
   occurrence?: { recurrenceId: string; base: number; changed: boolean };
+  accountId?: string | null; toAccountId?: string | null;
+  /** Pago que toca en la fecha límite de una tarjeta. Es proyección: no se registra solo. */
+  card?: { id: string; cut: ISODate; closed: boolean };
   /** Movimiento ya registrado con fecha futura. */
   movement?: Movement;
 }
@@ -25,8 +30,11 @@ export interface Forecast {
 }
 
 /** Dinero disponible hacia adelante: programados y movimientos con fecha futura. */
-export async function forecast(ctx: Ctx, until: ISODate, accounts?: Account[]): Promise<Forecast> {
-  const liquid = (accounts ?? (await listAccounts(ctx))).filter((a) => ["debito", "efectivo", "ahorro"].includes(a.type));
+export async function forecast(ctx: Ctx, limit: ISODate, given?: Account[]): Promise<Forecast> {
+  const accounts = given ?? (await listAccounts(ctx));
+  // Se mira más allá del límite para saber si un pago ya programado cubre el corte.
+  const until = addDays(limit, 62);
+  const liquid = accounts.filter((a) => ["debito", "efectivo", "ahorro"].includes(a.type));
   const start = liquid.reduce((s, a) => s + (a.valueMxn ?? 0), 0);
   const pesos = new Set(liquid.filter((a) => a.currency === "MXN").map((a) => a.id));
   const has = (id: string | null) => id !== null && pesos.has(id);
@@ -36,7 +44,7 @@ export async function forecast(ctx: Ctx, until: ISODate, accounts?: Account[]): 
 
   const items: ForecastItem[] = future.map((m) => {
     const title = m.description || m.merchant || m.category || (m.toAccount ?? m.goal ? `A ${m.toAccount ?? m.goal}` : "Traspaso");
-    const common = { date: m.date, title, account: m.account ?? m.fromGoal, movement: m };
+    const common = { date: m.date, title, account: m.account ?? m.fromGoal, accountId: m.accountId, toAccountId: m.toAccountId, movement: m };
     if (m.type !== "traspaso") {
       const amount = m.type === "ingreso" ? m.amount : -m.amount;
       return { ...common, amount, effect: counts(m.accountId) ? amount : 0 };
@@ -52,12 +60,38 @@ export async function forecast(ctx: Ctx, until: ISODate, accounts?: Account[]): 
       if (d <= ctx.today) continue;
       const change = overrides.get(overrideKey(r.id, d)), cents = change?.amount ?? r.amount, amount = r.type === "ingreso" ? cents : -cents;
       const title = `${recurrenceName(r)}${r.endDate && after > r.endDate ? " (última vez)" : ""}`;
-      const item = { date: d, title, amount, effect: counts(r.accountId) ? amount : 0, account: r.account, occurrence: { recurrenceId: r.id, base: r.amount, changed: Boolean(change) } };
+      const item = { date: d, title, amount, effect: counts(r.accountId) ? amount : 0, account: r.account, accountId: r.accountId, toAccountId: r.toAccountId, occurrence: { recurrenceId: r.id, base: r.amount, changed: Boolean(change) } };
       if (change?.skipped) skipped.push({ ...item, amount: 0, effect: 0 }); else items.push(item);
     }
   }
+  const cards = await cardStatuses(ctx, accounts.filter((a) => a.currency === "MXN" && a.cutDay && a.dueDay));
+  items.push(...cards.flatMap((c) => cardPayments(accounts.find((a) => a.id === c.id)!, c, items, ctx.today, until)).map((p) => ({ ...p, effect: counts(p.accountId ?? null) ? p.amount : 0 })));
+  const visible = (list: ForecastItem[]) => list.filter((i) => i.date <= limit);
   items.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
-  return { start, items, skipped, balanceOn: (date) => items.reduce((s, i) => (i.date <= date ? s + i.effect : s), start) };
+  const shown = visible(items);
+  return { start, items: shown, skipped: visible(skipped), balanceOn: (date) => shown.reduce((s, i) => (i.date <= date ? s + i.effect : s), start) };
+}
+
+/**
+ * Lo que toca pagar en cada fecha límite: la deuda al cierre del corte. Si en ese periodo ya hay un pago
+ * programado se respeta ese plan y no se agrega otro, para no descontarlo dos veces.
+ */
+function cardPayments(a: Account, c: CardStatus, items: ForecastItem[], today: ISODate, until: ISODate): ForecastItem[] {
+  const paid = items.filter((i) => i.toAccountId === a.id), out: ForecastItem[] = [];
+  const planned = (from: ISODate, to: ISODate) => paid.some((i) => i.date > from && i.date <= to);
+  const debtAt = (date: ISODate) => items.reduce((s, i) => (i.date > date ? s : i.toAccountId === a.id ? s - (i.movement?.received ?? Math.abs(i.amount)) : i.accountId === a.id ? s + (i.movement?.type === "traspaso" ? i.movement.amount : -i.amount) : s), -a.value)
+    + out.reduce((s, i) => (i.date <= date ? s + i.amount : s), 0);
+  const add = (due: ISODate, cut: ISODate, cents: number, closed: boolean) => {
+    if (cents > 0 && due > today) out.push({ date: due, title: `Pago de ${a.name}`, amount: -cents, effect: 0, account: a.payFrom, accountId: a.payFromId, toAccountId: a.id, card: { id: a.id, cut, closed } });
+  };
+  let cut = c.nextCut!;
+  if (c.pending && !c.pending.overdue && !planned(today, cut)) add(c.pending.due, lastBefore(a.cutDay!, today), c.pending.amount, true);
+  for (let due = nextAfter(a.dueDay!, cut); due <= until; due = nextAfter(a.dueDay!, cut)) {
+    const next = nextAfter(a.cutDay!, cut);
+    if (!planned(cut, next)) add(due, cut, debtAt(cut), false);
+    cut = next;
+  }
+  return out;
 }
 
 /** Primer día en que el disponible llega a su mínimo, si baja respecto a hoy. */

@@ -4,6 +4,7 @@ import { UserError, formatMoney } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
 import { type Account, listAccounts } from "./accounts";
 import { createMovement } from "./movements";
+import { hasEnded, listRecurrences } from "./recurrences";
 
 export type GoalKind = "ahorro" | "inversion";
 interface Row {
@@ -103,12 +104,38 @@ export async function deleteGoal(ctx: Ctx, id: string, returnTo: string | null) 
   });
 }
 
-/** Balance mensual promedio de hasta 6 meses cerrados con datos; si no hay, el mes actual. */
-export async function averageBalance({ db, userId, today }: Ctx): Promise<number | null> {
-  const rows = await db.query<{ month: ISODate; balance: number }>(
-    `select date_trunc('month', date)::date as month, sum(case type when 'ingreso' then amount_cents else -amount_cents end)::bigint as balance
-       from movements where user_id=$1 and deleted_at is null and type <> 'traspaso' and date <= $2 group by 1 order by 1 desc limit 7`, [userId, today]);
-  const closed = rows.filter((r) => r.month < monthStart(today)).slice(0, 6);
-  const use = closed.length ? closed : rows;
-  return use.length ? Math.round(use.reduce((s, r) => s + r.balance, 0) / use.length) : null;
+export interface MonthlyMargin {
+  /** Lo que queda al mes: ingresos − gastos − mensualidades de préstamos. */
+  cents: number; income: number; expenses: number; loans: number;
+  /** `historial`: promedio de meses cerrados; `programado`: lo que se repite, sin gastos del día a día. */
+  source: "historial" | "programado"; months: number;
+}
+const ENOUGH_MONTHS = 3;
+const PER_MONTH = { semanal: 52 / 12, quincenal: 2, mensual: 1, anual: 1 / 12 };
+
+/**
+ * Cuánto queda al mes. Con 3 meses cerrados o más manda lo registrado. Con menos historial manda lo programado,
+ * porque un mes a medias o incompleto da un balance falso. Si no hay de dónde calcularlo, null.
+ */
+export async function monthlyMargin(ctx: Ctx): Promise<MonthlyMargin | null> {
+  const closed = await ctx.db.query<{ income: number; expenses: number; loans: number }>(
+    `select coalesce(sum(m.amount_cents) filter (where m.type='ingreso'),0)::bigint as income, coalesce(sum(m.amount_cents) filter (where m.type='gasto'),0)::bigint as expenses,
+            coalesce(sum(m.amount_cents) filter (where m.type='traspaso'),0)::bigint as loans
+       from movements m left join accounts a on a.id=m.to_account_id
+      where m.user_id=$1 and m.deleted_at is null and (m.type <> 'traspaso' or a.type='prestamo') and m.date < $2
+      group by date_trunc('month', m.date) order by date_trunc('month', m.date) desc limit 6`, [ctx.userId, monthStart(ctx.today)]);
+  const margin = (income: number, expenses: number, loans: number, source: MonthlyMargin["source"], months: number): MonthlyMargin => {
+    const [i, e, l] = [Math.round(income), Math.round(expenses), Math.round(loans)];
+    return { cents: i - e - l, income: i, expenses: e, loans: l, source, months };
+  };
+  const average = () => { const sum = (k: "income" | "expenses" | "loans") => closed.reduce((s, r) => s + r[k], 0) / closed.length; return margin(sum("income"), sum("expenses"), sum("loans"), "historial", closed.length); };
+  if (closed.length >= ENOUGH_MONTHS) return average();
+  const [recurrences, accounts] = await Promise.all([listRecurrences(ctx), listAccounts(ctx, true)]);
+  const loan = new Set(accounts.filter((a) => a.type === "prestamo").map((a) => a.id));
+  const live = recurrences.filter((r) => r.active && !hasEnded(r));
+  const total = (list: typeof live) => list.reduce((s, r) => s + r.amount * PER_MONTH[r.frequency], 0);
+  const income = total(live.filter((r) => r.type === "ingreso"));
+  // El pago de una tarjeta no se resta: sus compras ya cuentan como gastos.
+  if (income > 0) return margin(income, total(live.filter((r) => r.type === "gasto")), total(live.filter((r) => r.toAccountId && loan.has(r.toAccountId))), "programado", 0);
+  return closed.length ? average() : null;
 }

@@ -165,10 +165,17 @@ describe("metas", () => {
     expect((await goals.getGoal(ctx, id))!.balance).toBe(150_000);
     expect(await total()).toBe(150_000);
   });
-  it("promedio mensual usa meses cerrados", async () => {
+  it("lo que queda al mes: con poco historial manda lo programado, nunca un mes a medias", async () => {
     const add = async (type: "gasto" | "ingreso", amount: number, date: string) => mov.createMovement(ctx, { type, amount, date, categoryId: await cat(type === "gasto" ? "Otros" : "Sueldo") });
-    await add("ingreso", 1_000, "2026-10-05"); await add("gasto", 400, "2026-10-06"); await add("ingreso", 1_000, "2026-11-05"); await add("gasto", 9_999, "2026-12-01");
-    expect(await goals.averageBalance(ctx)).toBe(800);
+    await add("ingreso", 200_000, "2026-12-15"); await add("gasto", 11_626, "2026-12-20");
+    expect(await goals.monthlyMargin(ctx)).toBeNull();
+    const a = await debit(0), l = await acc.createAccount(ctx, { name: "Auto", institution: "", type: "prestamo", currency: "MXN", balance: 1 }), t = await acc.createAccount(ctx, { name: "TC", institution: "", type: "tarjeta", currency: "MXN", balance: 1 });
+    const r = async (type: "gasto" | "ingreso" | "traspaso", amount: number, o: object = {}) => rec.createRecurrence(ctx, { type, amount, categoryId: type === "traspaso" ? null : await cat(type === "gasto" ? "Vivienda" : "Sueldo"), accountId: a, description: "", frequency: "mensual", nextDate: "2027-01-10", ...o });
+    await r("ingreso", 1_500_000, { frequency: "quincenal", nextDate: "2026-12-31" }); await r("gasto", 850_000); await r("gasto", 120_000, { frequency: "anual" });
+    await r("traspaso", 100_000, { toAccountId: l }); await r("traspaso", 70_000, { toAccountId: t });
+    expect(await goals.monthlyMargin(ctx)).toEqual({ cents: 2_040_000, income: 3_000_000, expenses: 860_000, loans: 100_000, source: "programado", months: 0 });
+    for (const m of ["09", "10", "11"]) { await add("ingreso", 1_000, `2026-${m}-05`); await add("gasto", 400, `2026-${m}-06`); }
+    expect(await goals.monthlyMargin(ctx)).toMatchObject({ cents: 600, source: "historial", months: 3 });
   });
 });
 

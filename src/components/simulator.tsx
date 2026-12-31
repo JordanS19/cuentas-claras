@@ -61,7 +61,7 @@ export function GoalWhatIf({ today, goals, average }: { today: string; goals: Go
         <div style={{ flex: "1 1 18rem" }} aria-live="polite">{cents === null ? <p className="form-error">Escribe un monto válido.</p> : months === null ? <p className="big sm">A ese ritmo no llegas a la meta.</p> : <>Llegas a la meta en<p className="big">{formatMonth(addMonths(today, months)).toLowerCase()}</p>{diff > 0 ? `${count(diff)} antes de tu fecha.` : diff === 0 ? "Justo a tiempo." : `${count(-diff)} después de tu fecha.`}</>}</div>
       </div>
       {months !== null && <div aria-hidden><Meter percent={left ? (months / left) * 100 : 100} label="" tone={months > left ? "thick over" : "thick"} /><div className="split"><span>Hoy</span><span>Tu fecha: {formatDate(g.targetDate)}</span></div></div>}
-      {cents !== null && average !== null && cents > average && <p className="note">Es más que tu balance mensual promedio de {formatMoney(average)}.</p>}
+      {cents !== null && average !== null && cents > average && <p className="note">{average > 0 ? `Es más de lo que te queda al mes, unos ${formatMoney(average)}.` : "Hoy no te queda dinero al mes para esto."}</p>}
       <p>Simular no cambia tu meta.</p>
     </section>
   );
@@ -99,7 +99,7 @@ export function GoalSimulator({ today, balance, target, targetDate, rate, averag
               ? <>Con <b className="num">{formatMoney(out.contribution)}</b> al mes tendrías <b className="num">{formatMoney(futureValue(balance, out.contribution, out.rate, out.months))}</b> el {formatDate(v.date, "long")}. {out.reach === null ? "A ese ritmo no alcanzas la meta." : out.reach === 0 ? "Ya alcanzaste la meta." : `Llegarías a la meta en ${formatMonth(addMonths(today, out.reach)).toLowerCase()}.`}</>
               : <>Necesitas aportar <b className="num">{formatMoney(out.required)}</b> al mes durante {out.months} {out.months === 1 ? "mes" : "meses"}.</>}
           </p>
-          {average !== null && out.contribution > average && <p className="note">Es más que tu balance mensual promedio de {formatMoney(average)}.</p>}
+          {average !== null && out.contribution > average && <p className="note">{average > 0 ? `Es más de lo que te queda al mes, unos ${formatMoney(average)}.` : "Hoy no te queda dinero al mes para esto."}</p>}
           <Projection today={today} initial={balance} contribution={out.contribution} rate={out.rate} months={out.months} target={out.target} />
         </>
       )}

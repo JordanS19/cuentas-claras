@@ -11,14 +11,14 @@ import { GoalSimulator } from "@/components/simulator";
 import { ActionForm, Modal } from "@/components/ui";
 import { formatDate, formatMonth } from "@/domain/dates";
 import { formatMoney, formatPercent } from "@/domain/money";
-import { averageBalance, heldInGoal } from "@/server/services/goals";
+import { monthlyMargin, heldInGoal } from "@/server/services/goals";
 import { listMovements } from "@/server/services/movements";
 import { getAccounts, getFormOptions, getGoals, requireCtx } from "@/server/session";
 export const metadata = { title: "Meta" };
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params, ctx = await requireCtx(), g = (await getGoals()).find((x) => x.id === id);
   if (!g) notFound();
-  const [options, accounts, average, held, items] = await Promise.all([getFormOptions(), getAccounts(), averageBalance(ctx), heldInGoal(ctx, id), listMovements(ctx, g.linkedAccountId ? { accountId: g.linkedAccountId } : { goalId: id }, 30)]);
+  const [options, accounts, margin, held, items] = await Promise.all([getFormOptions(), getAccounts(), monthlyMargin(ctx), heldInGoal(ctx, id), listMovements(ctx, g.linkedAccountId ? { accountId: g.linkedAccountId } : { goalId: id }, 30)]);
   const cash = options.accounts.filter((a) => a.currency === "MXN" && ["debito", "ahorro", "efectivo"].includes(a.type));
   return (
     <><Link className="back" href="/metas">Volver a Metas</Link>
@@ -32,7 +32,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
         <div><dt>{g.status === "vencida" ? "Te falta" : "Aportación necesaria"}</dt><dd className="num">{formatMoney(g.required)}{g.status === "vencida" ? "" : " al mes"}</dd></div><div><dt>Tu ritmo reciente</dt><dd className="num">{formatMoney(g.pace)} al mes</dd></div><div><dt>A ese ritmo llegas</dt><dd>{g.status === "completa" ? "Ya llegaste" : g.estimatedDate ? formatMonth(g.estimatedDate) : "Sin aportaciones aún"}</dd></div>
         {g.kind === "inversion" && <div><dt>Tasa anual esperada</dt><dd>{formatPercent(g.annualRate, 2)}</dd></div>}</dl>
       {g.linkedAccount && <p>Sigue a <Link href={`/inversiones/${g.linkedAccount.id}`}>{g.linkedAccount.name}</Link>. <AsOf date={g.linkedAccount.asOf} stale={g.linkedAccount.stale} /></p>}
-      <GoalSimulator key={`${g.balance}-${g.target}-${g.targetDate}-${g.annualRate}`} today={ctx.today} balance={g.balance} target={g.target} targetDate={g.targetDate} rate={g.annualRate} average={average} />
+      <GoalSimulator key={`${g.balance}-${g.target}-${g.targetDate}-${g.annualRate}`} today={ctx.today} balance={g.balance} target={g.target} targetDate={g.targetDate} rate={g.annualRate} average={margin?.cents ?? null} />
       <section><h2>Aportaciones y retiros</h2>{items.length ? <MovementList movements={items} options={options} /> : <p className="empty">Aún no registras aportaciones.</p>}</section></>
   );
 }

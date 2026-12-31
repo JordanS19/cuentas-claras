@@ -88,6 +88,7 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 - **Dinero**: centavos enteros, nunca decimales flotantes.
 - **Saldos**: último saldo capturado más los movimientos posteriores. Un movimiento con fecha anterior al saldo capturado no lo cambia, porque ese saldo ya lo incluye.
 - **Metas**: aportar es un traspaso. Baja la cuenta, sube la meta y el patrimonio queda igual.
+- **Lo que queda al mes** (para avisar si alcanza para las metas): promedio de hasta 6 meses cerrados si hay al menos 3; con menos, lo programado (ingresos − gastos − mensualidades de préstamos). El mes en curso no se usa. El pago de tarjetas no se resta porque sus compras ya son gastos.
 - **Interés**: compuesto mensual con tasa anual *efectiva*, `r = (1 + i)^(1/12) − 1`, y aportaciones a fin de mes. Los escenarios usan ±3 puntos.
 - **Programados**: se registran al abrir la app; si pasaron varias fechas, se ponen al corriente.
 - **Deudas**: una tarjeta o préstamo es una cuenta con saldo en contra. Se le puede decir con qué cuenta se paga, y programar el pago: baja esa cuenta y baja la deuda, sin contar como gasto.

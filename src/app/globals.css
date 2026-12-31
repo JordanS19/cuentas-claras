@@ -17,7 +17,7 @@ a { color: var(--quiet); text-underline-offset: .25em; } small { color: var(--so
 
 /* Estructura */
 /* Mismo ancho y márgenes que main#contenido, para que logo y pestañas queden alineados con el contenido. */
-.top { display: flex; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; --side: clamp(1rem, 3vw, 2.5rem); padding: 1.125rem calc(max(0px, (100% - 90rem) / 2) + var(--side)) .375rem; position: sticky; top: 0; z-index: 8; background: var(--night); }
+.top { display: flex; align-items: center; justify-content: space-between; gap: .75rem 1.5rem; --side: clamp(1rem, 3vw, 2.5rem); padding: .75rem calc(max(0px, (100% - 90rem) / 2) + var(--side)); position: sticky; top: 0; z-index: 8; background: var(--night); }
 html { scroll-padding-top: 6rem; }
 .brand { display: inline-flex; align-items: center; gap: .625rem; color: #fff; font-size: 1.25rem; font-weight: 700; letter-spacing: -.03em; text-decoration: none; white-space: nowrap; }
 .tabs { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .125rem; } .tabs a { padding: .75rem .8125rem; border-radius: 8px; text-decoration: none; } .tabs a:last-child { margin-right: -.8125rem; } .tabs a:hover { background: var(--panel); color: #fff; } .tabs a[aria-current] { background: var(--lift); color: #fff; font-weight: 600; }
@@ -92,7 +92,7 @@ dialog { border: 0; border-radius: 16px; background: #f3efff; padding: 1.75rem; 
 .access { max-width: 26rem; margin: 0 auto; padding: 12vh 1.25rem 3rem; display: grid; gap: 1.25rem; } .welcome { max-width: 42rem; } .other-ways { display: grid; gap: .75rem; border-top: 1px solid var(--line); padding-top: 1.25rem; } .other-ways h2 { font-size: 1rem; } .path { overflow-wrap: anywhere; } input[type=file] { padding: .5rem; } button:disabled { cursor: not-allowed; opacity: .6; }
 
 @media (max-width: 900px) {
-  .top { --side: 1rem; padding-block: .5rem 0; } .top .tabs { display: none; } .top .only-small { display: inline-block; padding: .75rem 0; }
+  .top { --side: 1rem; padding-block: .25rem; } .top .tabs { display: none; } .top .only-small { display: inline-block; padding: .75rem 0; }
   .bottom { display: grid; grid-template-columns: .8fr 1.25fr .95fr .8fr .8fr; position: fixed; inset: auto 0 0; z-index: 10; background: var(--deep); padding: .25rem .5rem calc(.25rem + env(safe-area-inset-bottom)); text-align: center; font-size: .8125rem; } .bottom a { padding: 1rem 0; text-decoration: none; } .bottom a[aria-current] { color: var(--peach); font-weight: 600; text-decoration: underline; }
   main#contenido { padding: .75rem 1rem 6.5rem; } .toaster { bottom: 5rem; } h1 { font-size: 1.75rem; } .title .button:last-child { order: -1; }
   .home .moves { order: 1; } .home .top-row { order: 0; } .home { display: flex; flex-direction: column; } .home > .mosaic { display: contents; } .home .worth { order: 0; flex: none; } .home .moves { order: 1; } .home .stack.even { order: 2; } .home .budgets { order: 3; } .home .goals { order: 4; } .home .invested { order: 5; } .home .tile, .home .stack { flex: none; }

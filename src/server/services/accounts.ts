@@ -1,3 +1,4 @@
+import type { Captured } from "@/domain/balance";
 import { type ISODate, addDays, addMonths, daysBetween, monthStart } from "@/domain/dates";
 import { UserError } from "@/domain/money";
 import { type Ctx, inTx } from "../context";
@@ -23,6 +24,8 @@ export interface Account {
   /** null si falta capturar el tipo de cambio. */
   valueMxn: number | null;
   asOf: ISODate; stale: boolean;
+  /** Último saldo capturado, del que parten los movimientos. */
+  captured: Captured;
   /** Tasa anual en %: la que cobra una deuda o la que paga una cuenta de débito o ahorro. */
   annualRate: number | null;
   /** Interés estimado de un mes, sin impuestos, en la moneda de la cuenta: saldo × tasa / 12. En una deuda es costo; en lo demás, ganancia. */
@@ -64,7 +67,9 @@ export async function listAccounts(ctx: Ctx, includeArchived = false): Promise<A
             (s.balance_cents + coalesce((
               select sum(f.delta) from account_flows f
                where f.user_id=$1 and f.account_id=a.id and f.date <= $2
-                 and (f.date > s.as_of or (f.date = s.as_of and f.created_at > s.created_at))), 0))::bigint as cash,
+                 and f.moves_balance is distinct from false
+                 and (f.date > s.as_of or (f.date = s.as_of and f.created_at > s.created_at) or (f.moves_balance and f.moves_since > s.created_at))), 0))::bigint as cash,
+            jsonb_build_object('on', s.as_of, 'at', extract(epoch from s.created_at) * 1000) as captured,
             coalesce(pos.total, 0)::bigint as positions,
             case when a.type='inversion' and pos.as_of is not null then least(pos.as_of, s.as_of) else s.as_of end as "asOf"
        from accounts a join snap s on s.account_id=a.id left join pos on pos.account_id=a.id left join accounts pf on pf.id=a.pay_from_account_id

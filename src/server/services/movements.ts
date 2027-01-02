@@ -1,3 +1,4 @@
+import type { Effect } from "@/domain/balance";
 import { type ISODate, isISODate } from "@/domain/dates";
 import { UserError, formatMoney } from "@/domain/money";
 import type { Ctx } from "../context";
@@ -13,6 +14,8 @@ export interface MovementInput {
   categoryId?: string | null; accountId?: string | null;
   toAccountId?: string | null; goalId?: string | null; fromGoalId?: string | null; received?: number | null;
   description?: string; merchant?: string; paymentMethod?: string;
+  /** Si cambia el saldo de sus cuentas. Sin indicar, lo decide la fecha; al editar, se queda como estaba. */
+  moves?: boolean | null;
 }
 
 export interface Movement {
@@ -20,12 +23,14 @@ export interface Movement {
   paymentMethod: string; origin: string; categoryId: string | null; category: string | null; color: string | null;
   accountId: string | null; account: string | null; currency: string | null; toAccountId: string | null; toAccount: string | null; toCurrency: string | null;
   goalId: string | null; goal: string | null; fromGoalId: string | null; fromGoal: string | null;
+  effect: Effect;
 }
 
 const SELECT = `select m.id, m.type, m.amount_cents as amount, m.received_cents as received, m.date, m.description, m.merchant,
   m.payment_method as "paymentMethod", m.origin, m.category_id as "categoryId", c.name as category, c.color,
   m.account_id as "accountId", a.name as account, a.currency, m.to_account_id as "toAccountId", b.name as "toAccount", b.currency as "toCurrency",
-  m.goal_id as "goalId", g.name as goal, m.from_goal_id as "fromGoalId", h.name as "fromGoal"
+  m.goal_id as "goalId", g.name as goal, m.from_goal_id as "fromGoalId", h.name as "fromGoal",
+  jsonb_build_object('moves', m.moves_balance, 'since', extract(epoch from m.moves_since) * 1000, 'created', extract(epoch from m.created_at) * 1000) as effect
   from movements m left join categories c on c.id=m.category_id left join accounts a on a.id=m.account_id
   left join accounts b on b.id=m.to_account_id left join goals g on g.id=m.goal_id left join goals h on h.id=m.from_goal_id`;
 
@@ -114,10 +119,10 @@ export async function createMovement(ctx: Ctx, input: MovementInput, extra: { or
   const v = await validate(ctx, input);
   const [row] = await ctx.db.query<{ id: string }>(
     `insert into movements (user_id, type, amount_cents, received_cents, date, category_id, account_id, to_account_id, goal_id, from_goal_id,
-       description, merchant, payment_method, origin, recurrence_id, recurrence_date)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) on conflict (recurrence_id, recurrence_date) do nothing returning id`,
+       description, merchant, payment_method, origin, recurrence_id, recurrence_date, moves_balance, moves_since)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17::boolean,case when $17::boolean then now() end) on conflict (recurrence_id, recurrence_date) do nothing returning id`,
     [ctx.userId, input.type, input.amount, v.received, input.date, v.categoryId, v.accountId, v.toAccountId, v.goalId, v.fromGoalId,
-      v.description, v.merchant, v.paymentMethod, extra.origin ?? "manual", extra.recurrenceId ?? null, extra.recurrenceDate ?? null]);
+      v.description, v.merchant, v.paymentMethod, extra.origin ?? "manual", extra.recurrenceId ?? null, extra.recurrenceDate ?? null, input.moves ?? null]);
   if (input.type === "gasto") await evaluateBudgets(ctx);
   return row?.id ?? null;
 }
@@ -126,8 +131,9 @@ export async function updateMovement(ctx: Ctx, id: string, input: MovementInput)
   const v = await validate(ctx, input, id);
   const rows = await ctx.db.query(
     `update movements set type=$3, amount_cents=$4, received_cents=$5, date=$6, category_id=$7, account_id=$8, to_account_id=$9, goal_id=$10,
-       from_goal_id=$11, description=$12, merchant=$13, payment_method=$14 where id=$1 and user_id=$2 and deleted_at is null returning id`,
-    [id, ctx.userId, input.type, input.amount, v.received, input.date, v.categoryId, v.accountId, v.toAccountId, v.goalId, v.fromGoalId, v.description, v.merchant, v.paymentMethod]);
+       from_goal_id=$11, description=$12, merchant=$13, payment_method=$14,
+       moves_balance=coalesce($15::boolean, moves_balance), moves_since=case when $15::boolean is null then moves_since when $15::boolean then now() end where id=$1 and user_id=$2 and deleted_at is null returning id`,
+    [id, ctx.userId, input.type, input.amount, v.received, input.date, v.categoryId, v.accountId, v.toAccountId, v.goalId, v.fromGoalId, v.description, v.merchant, v.paymentMethod, input.moves ?? null]);
   if (!rows.length) throw new UserError("Ese movimiento ya no existe.");
   await evaluateBudgets(ctx);
 }

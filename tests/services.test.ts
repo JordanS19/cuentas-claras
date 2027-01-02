@@ -8,6 +8,8 @@ import * as bud from "@/server/services/budgets";
 import { cardStatuses } from "@/server/services/cards";
 import { firstMonth, monthSummary, monthlyTotals } from "@/server/services/summary";
 import { assignMovements, cashAccount, listUnassigned } from "@/server/services/unassigned";
+import { movesBalance } from "@/domain/balance";
+import { exportSession, parseSessionFile, replaceData } from "@/server/services/snapshot";
 import * as cats from "@/server/services/categories";
 import { loadDemo } from "@/server/services/demo";
 import { forecast, lowestPoint } from "@/server/services/forecast";
@@ -283,6 +285,46 @@ describe("movimientos sin cuenta", () => {
     const id = await cashAccount(ctx, "2026-12-10");
     await mov.createMovement(ctx, { type: "ingreso", amount: 5_000, date: "2026-12-10", categoryId: await cat("Sueldo"), accountId: id });
     expect(await cash(id)).toBe(5_000);
+  });
+});
+
+describe("elegir si un movimiento cambia el saldo", () => {
+  const put = async (id: string, date: string, moves?: boolean | null, o: object = {}) => (await mov.createMovement(ctx, { type: "gasto", amount: 10_000, date, categoryId: await cat("Otros"), accountId: id, moves, ...o }))!;
+  /** El formulario usa `movesBalance`; debe decir lo mismo que el saldo. */
+  const agrees = async (id: string, m: string) => {
+    const a = await acc.getAccount(ctx, id), row = (await mov.listMovements(ctx, {}, 50, 0)).find((x) => x.id === m)!;
+    return movesBalance(row.date, a.captured, row.effect);
+  };
+  it("respeta la elección y, si no hay, decide la fecha", async () => {
+    const d = await debit(100_000);
+    const steps: [string, boolean | undefined, number][] = [["2026-12-10", undefined, 100_000], ["2026-12-10", true, 90_000], [TODAY, undefined, 80_000], [TODAY, false, 80_000]];
+    for (const [date, moves, left] of steps) {
+      const before = await cash(d), m = await put(d, date, moves);
+      expect(await cash(d)).toBe(left);
+      expect(await agrees(d, m)).toBe(left !== before);
+    }
+  });
+  it("un saldo capturado después ya incluye los que sí lo cambiaron", async () => {
+    const d = await debit(100_000), m = await put(d, "2026-12-10", true);
+    await acc.captureBalance(ctx, d, 50_000);
+    expect(await cash(d)).toBe(50_000);
+    expect(await agrees(d, m)).toBe(false);
+  });
+  it("al editar se conserva la elección, y se puede cambiar en los dos sentidos", async () => {
+    const d = await debit(100_000), m = await put(d, TODAY, false), edit = async (moves: boolean | null, amount = 10_000) => mov.updateMovement(ctx, m, { type: "gasto", amount, date: TODAY, categoryId: await cat("Otros"), accountId: d, moves });
+    await edit(null, 20_000); expect(await cash(d)).toBe(100_000);
+    await edit(true, 20_000); expect(await cash(d)).toBe(80_000);
+    await edit(null, 5_000); expect(await cash(d)).toBe(95_000);
+    await edit(false, 5_000); expect(await cash(d)).toBe(100_000);
+  });
+  it("en un traspaso aplica a las dos cuentas y sobrevive a guardar y abrir la sesión", async () => {
+    const a = await debit(100_000), b = await debit(0);
+    await mov.createMovement(ctx, { type: "traspaso", amount: 30_000, date: "2026-12-10", accountId: a, toAccountId: b, moves: true });
+    await put(a, TODAY, false);
+    expect([await cash(a), await cash(b)]).toEqual([70_000, 30_000]);
+    const file = await exportSession(db, ctx.userId), other = await newUser();
+    await replaceData(db, other.userId, parseSessionFile(JSON.stringify(file)));
+    expect((await acc.listAccounts(other)).map((x) => x.cash).sort()).toEqual([30_000, 70_000]);
   });
 });
 

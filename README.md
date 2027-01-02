@@ -87,7 +87,7 @@ La base es [PGlite](https://pglite.dev): PostgreSQL dentro del proceso de Node. 
 ## Reglas que conviene conocer
 
 - **Dinero**: centavos enteros, nunca decimales flotantes.
-- **Saldos**: último saldo capturado más los movimientos posteriores. Un movimiento con fecha anterior al saldo capturado no lo cambia, porque ese saldo ya lo incluye.
+- **Saldos**: último saldo capturado más los movimientos posteriores. Un movimiento con fecha anterior al saldo capturado no lo cambia, porque ese saldo ya lo incluye. Al anotarlo o editarlo se puede elegir lo contrario; un «sí» vale hasta el siguiente saldo capturado.
 - **Metas**: aportar es un traspaso. Baja la cuenta, sube la meta y el patrimonio queda igual.
 - **Lo que queda al mes** (para avisar si alcanza para las metas): promedio de hasta 6 meses cerrados si hay al menos 3; con menos, lo programado (ingresos − gastos − mensualidades de préstamos). El mes en curso no se usa. El pago de tarjetas no se resta porque sus compras ya son gastos.
 - **Resumen del mes**: el mes en curso va hasta hoy y se compara contra los mismos días del mes anterior. Los traspasos no son gasto ni ingreso, y lo pagado con vales va aparte. Las cifras salen de `src/server/services/summary.ts`, para que el chatbot de P1 use las mismas.

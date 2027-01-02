@@ -1,4 +1,5 @@
 import "server-only";
+import type { Captured } from "@/domain/balance";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { cache } from "react";
@@ -52,7 +53,9 @@ export interface FormOptions {
     /** Crédito que le queda a una tarjeta (o saldo de los vales) y su próxima fecha límite, si se conocen. */
     available: number | null; nextDue: string | null;
     /** Categorías que pagan los vales; vacío en las demás cuentas. */
-    voucherCategories: string[] }[];
+    voucherCategories: string[];
+    /** Último saldo capturado; null si la cuenta está archivada. */
+    captured: Captured | null }[];
   goals: { id: string; name: string }[];
 }
 export const getFormOptions = cache(async (): Promise<FormOptions> => {
@@ -65,7 +68,7 @@ export const getFormOptions = cache(async (): Promise<FormOptions> => {
   return {
     today: ctx.today, lastAccountId: last[0]?.id ?? "",
     categories: categories.map(({ id, name, type }) => ({ id, name, type })),
-    accounts: accounts.map(({ id, name, type, currency, payFromId, voucherCategories, cash }) => { const card = cards.find((c) => c.id === id); return { id, name, type, currency, payFromId, available: card?.available ?? (type === "vales" ? cash : null), nextDue: card?.nextDue ?? null, voucherCategories }; }),
+    accounts: accounts.map(({ id, name, type, currency, payFromId, voucherCategories, cash, captured }) => { const card = cards.find((c) => c.id === id); return { id, name, type, currency, payFromId, available: card?.available ?? (type === "vales" ? cash : null), nextDue: card?.nextDue ?? null, voucherCategories, captured }; }),
     goals: goals.filter((g) => !g.linkedAccountId).map(({ id, name }) => ({ id, name })),
   };
 });

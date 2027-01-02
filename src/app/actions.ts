@@ -145,7 +145,7 @@ async function withCash<T extends { type: string }>(c: Ctx, f: FormData, date: s
 }
 function movementInput(f: FormData): movements.MovementInput {
   const type = pick(f, "type", ["gasto", "ingreso", "traspaso"] as const);
-  const base = { type, amount: parseMoney(f.get("amount")), date: text(f, "date"), description: text(f, "description") };
+  const base = { type, amount: parseMoney(f.get("amount")), date: text(f, "date"), description: text(f, "description"), moves: text(f, "moves") ? pick(f, "moves", ["si", "no"] as const) === "si" : null };
   if (type !== "traspaso") return { ...base, categoryId: optional(f, "categoryId"), accountId: optional(f, "accountId"), merchant: text(f, "merchant"), paymentMethod: text(f, "paymentMethod") };
   const side = (k: string) => { const [kind, value = ""] = text(f, k).split(":"); return { account: kind === "a" ? uuid(value) : null, goal: kind === "g" ? uuid(value) : null }; };
   const from = side("from"), to = side("to");
